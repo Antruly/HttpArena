@@ -511,7 +511,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 # and this entry is `mode: standard` -- so the framework's own middleware, answering
 # gzip, is what the guide asks for.
 ARG LIBUVCPP_REPO=https://github.com/Antruly/libuvcpp.git
-ARG LIBUVCPP_REF=134f34db3b7eba08290504480fa89062fde5a3b5
+# 1.13.0: the query-parameter view and the 50-core A/B are recorded in the
+# library's CHANGELOG/RELEASE notes; the entry below opts into the view only for
+# the two-parameter shape, so extra query parameters still take the old path.
+ARG LIBUVCPP_REF=8a972bc38dce9e7df2555f6f632880132492532d
 
 ARG OPENSSL_VERSION=3.5.0
 

@@ -474,6 +474,28 @@ int threadpool_threads() {
 /// h2 and h3 legs cannot drift apart.
 long long baseline_sum(const uvcpp_web_request& req) {
   long long sum = 0;
+  const std::string& qs = req.query_string();
+  const std::size_t amp = qs.find('&');
+  const bool simple_two =
+      amp != std::string::npos && amp == qs.rfind('&') &&
+      qs.find(';') == std::string::npos;
+  if (simple_two) {
+    const char* av = nullptr;
+    size_t an = 0;
+    const char* bv = nullptr;
+    size_t bn = 0;
+    const bool has_a = req.query_param_view("a", 1, &av, &an);
+    const bool has_b = req.query_param_view("b", 1, &bv, &bn);
+    if (has_a && has_b) {
+      // The benchmark shape is `?a=...&b=...`; the view keeps the two values
+      // in the request buffer. Any other shape below falls back to the full
+      // parser, so this stays semantically the sum of every query parameter.
+      sum += to_ll(av, an);
+      sum += to_ll(bv, bn);
+      if (req.method() == http_method::HTTP_POST) sum += to_ll(req.body_str());
+      return sum;
+    }
+  }
   const std::vector<std::pair<std::string, std::string> >& q =
       req.query_params();
   for (size_t i = 0; i < q.size(); ++i) sum += to_ll(q[i].second);
@@ -574,13 +596,15 @@ bool build_json(std::string& out, int count, long long m) {
 
 void handle_baseline11(uvcpp_web_request& req, uvcpp_web_response& resp,
                        uvcpp_web_next) {
-  resp.text(std::to_string(baseline_sum(req)));
+  resp.body_take(std::to_string(baseline_sum(req)),
+                 "text/plain; charset=utf-8");
   resp.end();
 }
 
 void handle_baseline2(uvcpp_web_request& req, uvcpp_web_response& resp,
                       uvcpp_web_next) {
-  resp.text(std::to_string(baseline_sum(req)));
+  resp.body_take(std::to_string(baseline_sum(req)),
+                 "text/plain; charset=utf-8");
   resp.end();
 }
 
