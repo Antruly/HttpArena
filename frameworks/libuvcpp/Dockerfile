@@ -515,11 +515,10 @@ ARG LIBUVCPP_REPO=https://github.com/Antruly/libuvcpp.git
 # library's CHANGELOG/RELEASE notes; the entry below opts into the view only for
 # the two-parameter shape, so extra query parameters still take the old path.
 #
-# H3 QPACK pin: 6ddea40 is the `fix/h3-qpack` branch that disables the QPACK
-# dynamic table in both directions. It is pinned by SHA so the full run builds
-# exactly this candidate; it will move to the released merge commit once the
-# run is accepted.
-ARG LIBUVCPP_REF=6ddea408ccfab0154d1cc32e28c668ab6e7c8e2a
+# H3 QPACK pin: fd88505 is the `fix/h3-qpack` branch that disables the
+# QPACK encoder dynamic table for response headers while keeping the request
+# decoder settings. It is pinned by SHA for the full run.
+ARG LIBUVCPP_REF=fd885057d28cb27fc7131bcff4a852d35627debe
 
 ARG OPENSSL_VERSION=3.5.0
 
