@@ -514,7 +514,12 @@ ARG LIBUVCPP_REPO=https://github.com/Antruly/libuvcpp.git
 # 1.13.0: the query-parameter view and the 50-core A/B are recorded in the
 # library's CHANGELOG/RELEASE notes; the entry below opts into the view only for
 # the two-parameter shape, so extra query parameters still take the old path.
-ARG LIBUVCPP_REF=8a972bc38dce9e7df2555f6f632880132492532d
+#
+# H3 diagnostic pin: 1b570e3 is the `fix/h3-udp-buffers` branch that raises the
+# QUIC listener's UDP socket buffers. It is pinned by SHA so the H3-only run
+# builds exactly this candidate; it will move to the released merge commit once
+# that run is accepted.
+ARG LIBUVCPP_REF=1b570e337399802dab642ccb5cdbd2a2d1c7e787
 
 ARG OPENSSL_VERSION=3.5.0
 
