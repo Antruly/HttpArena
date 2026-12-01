@@ -515,11 +515,11 @@ ARG LIBUVCPP_REPO=https://github.com/Antruly/libuvcpp.git
 # library's CHANGELOG/RELEASE notes; the entry below opts into the view only for
 # the two-parameter shape, so extra query parameters still take the old path.
 #
-# H3 diagnostic pin: f084d27 is the `fix/h3-udp-buffers` branch with the UDP
-# buffer change plus per-stream response accounting. It is pinned by SHA so the
-# H3-only run builds exactly this candidate; it will move to the released merge
-# commit once the stream-close evidence is understood.
-ARG LIBUVCPP_REF=f084d2720b02fc79cfbf810f5b8b102a3ee9c3c1
+# H3 QPACK pin: 3450e47 is the `fix/h3-qpack` branch that stops the server
+# from indexing response headers in the QPACK dynamic table. It is pinned by SHA
+# so the H3-only run builds exactly this candidate; it will move to the
+# released merge commit once the run is accepted.
+ARG LIBUVCPP_REF=3450e47eca091ab5432f2d7edfd74f1080dbfd9c
 
 ARG OPENSSL_VERSION=3.5.0
 
