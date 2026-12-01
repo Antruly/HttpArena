@@ -1,0 +1,4 @@
+mojo_http listening on 0.0.0.0 port 8080 with 32 worker(s)
+mojo_http listening on 0.0.0.0 port 8082 with 32 worker(s)
+mojo_http (TLS 1.3) listening on 0.0.0.0 port 8081 with 32 worker(s)
+mojo_http (TLS 1.3) listening on 0.0.0.0 port 8443 with 32 worker(s)

@@ -1,0 +1,19 @@
+
+─── httparena-mojo-http_caddy-gateway-h3-proxy-1 — status=running exit=0 oom=false error=
+{"level":"info","ts":1796041656.0007885,"msg":"maxprocs: Leaving GOMAXPROCS=32: CPU quota undefined"}
+{"level":"info","ts":1796041656.000954,"msg":"GOMEMLIMIT is updated","package":"github.com/KimMachineGun/automemlimit/memlimit","GOMEMLIMIT":243039533875,"previous":9223372036854775807}
+{"level":"info","ts":1796041656.0009983,"msg":"using config from file","file":"/etc/caddy/Caddyfile"}
+{"level":"info","ts":1796041656.0020885,"msg":"adapted config to JSON","adapter":"caddyfile"}
+{"level":"warn","ts":1796041656.0024128,"logger":"admin","msg":"admin endpoint disabled"}
+{"level":"info","ts":1796041656.0025666,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0xc0004a0780"}
+{"level":"info","ts":1796041656.002741,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+{"level":"info","ts":1796041656.0030906,"logger":"http","msg":"enabling HTTP/3 listener","addr":":8443"}
+{"level":"info","ts":1796041656.0031927,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1","h2","h3"]}
+{"level":"info","ts":1796041656.013793,"msg":"autosaved config (load with --resume flag)","file":"/config/caddy/autosave.json"}
+{"level":"info","ts":1796041656.013802,"msg":"serving initial configuration"}
+{"level":"info","ts":1796041656.0167475,"logger":"tls","msg":"cleaning storage unit","storage":"FileStorage:/data/caddy"}
+{"level":"info","ts":1796041656.019831,"logger":"tls","msg":"finished cleaning storage units"}
+
+─── httparena-mojo-http_caddy-gateway-h3-server-1 — status=running exit=0 oom=false error=
+mojo_http listening on 0.0.0.0 port 8082 with 32 worker(s)
+mojo_http listening on 0.0.0.0 port 8080 with 32 worker(s)

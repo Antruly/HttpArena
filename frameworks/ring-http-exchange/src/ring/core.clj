@@ -19,13 +19,25 @@
            (java.security.cert Certificate CertificateFactory)
            (java.security.spec PKCS8EncodedKeySpec)
            (java.util Base64)
-           (java.util.concurrent Executors)
+           (java.util.concurrent ExecutorService Executors)
            (java.util.zip GZIPOutputStream))
   (:gen-class))
 
 (set! *warn-on-reflection* true)
 
-(def default-executor (Executors/newVirtualThreadPerTaskExecutor))
+(def ^ExecutorService default-executor (Executors/newVirtualThreadPerTaskExecutor))
+
+(defn- on-worker
+  "Wraps a DB callback so its body (JSON/HTML rendering) runs on a virtual
+  thread instead of the DB client event-loop thread."
+  [raise f]
+  (fn [result]
+    (.execute default-executor
+              ^Runnable (fn []
+                          (try
+                            (f result)
+                            (catch Throwable t
+                              (raise t)))))))
 
 (def ^:private ^:const ct-json "application/json")
 (def ^:private ^:const ct-text "text/plain")
@@ -318,25 +330,28 @@
               :headers {"content-type" "application/octet-stream"}
               :body    (.readAllBytes in)})))
 
-(defn- handle-pg [pg-pool req respond _raise]
+(defn- handle-pg [pg-pool req respond raise]
   (let [params (parse-qs (:query-string req))
         min-p (parse-double-or-10 (get params param-min))
         max-p (parse-double-or-50 (get params param-max))
         limit (parse-long-or-50 (get params param-limit))]
     (pg-query pg-pool {:min min-p :max max-p :limit limit}
-              (fn [rows]
-                (let [items (mapv transform-pg-row rows)]
-                  (respond (json-response {:items items :count (count items)}))))
-              (fn [_]
-                (respond (json-response {:items [] :count 0}))))))
+              (on-worker raise
+                         (fn [rows]
+                           (let [items (mapv transform-pg-row rows)]
+                             (respond (json-response {:items items :count (count items)})))))
+              (on-worker raise
+                         (fn [_]
+                           (respond (json-response {:items [] :count 0})))))))
 
 (defn- handle-fortunes [pg-pool respond raise]
   (fortunes-query
     pg-pool
-    (fn [rows]
-      (let [fortunes (sort-by :message (conj rows {:id 0 :message "Additional fortune added at request time."}))
-            body (fortunes-render {:fortunes fortunes})]
-        (respond {:status 200 :headers html-headers :body body})))
+    (on-worker raise
+               (fn [rows]
+                 (let [fortunes (sort-by :message (conj rows {:id 0 :message "Additional fortune added at request time."}))
+                       body (fortunes-render {:fortunes fortunes})]
+                   (respond {:status 200 :headers html-headers :body body}))))
     raise))
 
 (def ^:private crud-hit-headers {hdr-ct ct-json hdr-server server-name "X-Cache" "HIT"})
@@ -373,12 +388,13 @@
         limit (max 1 (min 50 (parse-long-or-10 (get params "limit"))))
         offset (unchecked-multiply (unchecked-dec page) limit)]
     (crud-list-query pg-pool {:category category :limit limit :offset offset}
-                     (fn [rows]
-                       (let [items (mapv transform-crud-row rows)]
-                         (respond (json-response {:items items
-                                                  :total (count items)
-                                                  :page  page
-                                                  :limit limit}))))
+                     (on-worker raise
+                                (fn [rows]
+                                  (let [items (mapv transform-crud-row rows)]
+                                    (respond (json-response {:items items
+                                                             :total (count items)
+                                                             :page  page
+                                                             :limit limit})))))
                      raise)))
 
 (defn- handle-crud-read [pg-pool req respond raise]
@@ -388,12 +404,13 @@
       (if-let [cached (crud-cache-get id)]
         (respond {:status 200 :headers crud-hit-headers :body cached})
         (crud-read-query pg-pool {:id id}
-                         (fn [rows]
-                           (if-let [row (first rows)]
-                             (let [json-str (json/write-value-as-string (transform-crud-row row))]
-                               (crud-cache-set id json-str)
-                               (respond {:status 200 :headers crud-miss-headers :body json-str}))
-                             (respond {:status 404 :headers json-headers :body not-found-body})))
+                         (on-worker raise
+                                    (fn [rows]
+                                      (if-let [row (first rows)]
+                                        (let [json-str (json/write-value-as-string (transform-crud-row row))]
+                                          (crud-cache-set id json-str)
+                                          (respond {:status 200 :headers crud-miss-headers :body json-str}))
+                                        (respond {:status 404 :headers json-headers :body not-found-body}))))
                          raise)))))
 
 (defn- handle-crud-create [pg-pool req respond raise]
@@ -404,15 +421,16 @@
         price (or (:price body) 0)
         quantity (or (:quantity body) 0)]
     (crud-create-query pg-pool {:id id :name nm :category category :price price :quantity quantity}
-                       (fn [rows]
-                         (respond {:status  201
-                                   :headers json-headers
-                                   :body    (json/write-value-as-string
-                                              {:id       (:id (first rows))
-                                               :name     nm
-                                               :category category
-                                               :price    price
-                                               :quantity quantity})}))
+                       (on-worker raise
+                                  (fn [rows]
+                                    (respond {:status  201
+                                              :headers json-headers
+                                              :body    (json/write-value-as-string
+                                                         {:id       (:id (first rows))
+                                                          :name     nm
+                                                          :category category
+                                                          :price    price
+                                                          :quantity quantity})})))
                        raise)))
 
 (defn- handle-crud-update [pg-pool req respond raise]
@@ -424,18 +442,19 @@
             price (or (:price body) 0)
             quantity (or (:quantity body) 0)]
         (crud-update-query pg-pool {:name nm :price price :quantity quantity :id id}
-                           (fn [rows]
-                             (if (seq rows)
-                               (do
-                                 (crud-cache-evict id)
-                                 (respond {:status  200
-                                           :headers json-headers
-                                           :body    (json/write-value-as-string
-                                                      {:id       id
-                                                       :name     nm
-                                                       :price    price
-                                                       :quantity quantity})}))
-                               (respond {:status 404 :headers json-headers :body not-found-body})))
+                           (on-worker raise
+                                      (fn [rows]
+                                        (if (seq rows)
+                                          (do
+                                            (crud-cache-evict id)
+                                            (respond {:status  200
+                                                      :headers json-headers
+                                                      :body    (json/write-value-as-string
+                                                                 {:id       id
+                                                                  :name     nm
+                                                                  :price    price
+                                                                  :quantity quantity})}))
+                                          (respond {:status 404 :headers json-headers :body not-found-body}))))
                            raise)))))
 
 (defn- handle-delay [req respond _raise]

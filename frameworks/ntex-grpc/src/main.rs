@@ -55,7 +55,7 @@ async fn main() -> io::Result<()> {
     // knowledge, so the first bytes on a connection are the h2 preface.
     // Each worker accepts connections on its own `SO_REUSEPORT` listener.
     let mut srv = ntex::server::build()
-        .backlog(1024)
+        .backlog(8192)
         .load_balancing(LoadBalancing::Reuseport)
         .bind(
             "grpc",

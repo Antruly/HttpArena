@@ -1,14 +1,14 @@
-Oct 07, 2026 6:05:21 PM robaho.net.httpserver.ServerImpl <init>
+Nov 30, 2026 10:26:10 PM robaho.net.httpserver.ServerImpl <init>
 INFO: [http:8080] server bound to /0.0.0.0:8080 with backlog 8192
-Oct 07, 2026 6:05:21 PM robaho.net.httpserver.ServerImpl start
-INFO: [http:8080] using java.util.concurrent.ThreadPerTaskExecutor@c017175 as executor
+Nov 30, 2026 10:26:10 PM robaho.net.httpserver.ServerImpl start
+INFO: [http:8080] using java.util.concurrent.ThreadPerTaskExecutor@7d70638 as executor
 Server running on port 8080
-Oct 07, 2026 6:05:21 PM robaho.net.httpserver.ServerImpl <init>
+Nov 30, 2026 10:26:10 PM robaho.net.httpserver.ServerImpl <init>
 INFO: [https:8081] server bound to /0.0.0.0:8081 with backlog 8192
-Oct 07, 2026 6:05:21 PM robaho.net.httpserver.ServerImpl start
-INFO: [https:8081] using java.util.concurrent.ThreadPerTaskExecutor@60dd0587 as executor
+Nov 30, 2026 10:26:10 PM robaho.net.httpserver.ServerImpl start
+INFO: [https:8081] using java.util.concurrent.ThreadPerTaskExecutor@39c96e48 as executor
 Server running on port 8081 (TLS)
-Oct 07, 2026 6:05:22 PM robaho.net.httpserver.ServerImpl$Dispatcher lambda$run$0
+Nov 30, 2026 10:26:11 PM robaho.net.httpserver.ServerImpl$Dispatcher lambda$run$0
 WARNING: [https:8081] unable to accept connection
 java.net.SocketException: Socket is closed
 	at java.base/sun.security.ssl.SSLSocketImpl.getInputStream(Unknown Source)
@@ -18,7 +18,7 @@ java.net.SocketException: Socket is closed
 	at java.base/java.util.concurrent.ThreadPerTaskExecutor$TaskRunner.run(Unknown Source)
 	at java.base/java.lang.VirtualThread.run(Unknown Source)
 
-Oct 07, 2026 6:05:30 PM robaho.net.httpserver.ServerImpl$Dispatcher lambda$run$0
+Nov 30, 2026 10:26:18 PM robaho.net.httpserver.ServerImpl$Dispatcher lambda$run$0
 WARNING: [https:8081] unable to accept connection
 java.net.SocketException: Socket is closed
 	at java.base/sun.security.ssl.SSLSocketImpl.getInputStream(Unknown Source)
@@ -28,7 +28,7 @@ java.net.SocketException: Socket is closed
 	at java.base/java.util.concurrent.ThreadPerTaskExecutor$TaskRunner.run(Unknown Source)
 	at java.base/java.lang.VirtualThread.run(Unknown Source)
 
-Oct 07, 2026 6:05:37 PM robaho.net.httpserver.ServerImpl$Dispatcher lambda$run$0
+Nov 30, 2026 10:26:25 PM robaho.net.httpserver.ServerImpl$Dispatcher lambda$run$0
 WARNING: [https:8081] unable to accept connection
 java.net.SocketException: Socket is closed
 	at java.base/sun.security.ssl.SSLSocketImpl.getInputStream(Unknown Source)

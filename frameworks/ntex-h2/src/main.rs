@@ -155,7 +155,7 @@ async fn main() -> io::Result<()> {
     // (prior knowledge), there is no HTTP/1.1 fallback on this port.
     // Each worker accepts connections on its own `SO_REUSEPORT` listener.
     let mut srv = ntex::server::build()
-        .backlog(1024)
+        .backlog(8192)
         .load_balancing(LoadBalancing::Reuseport)
         .bind(
             "h2c",

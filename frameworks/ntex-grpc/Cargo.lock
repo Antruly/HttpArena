@@ -19,9 +19,9 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "ahash"
-version = "0.8.14"
+version = "0.8.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54dae3d1d7b8956f3506c4e999a74e77f932a59153ccf38ab8cf96db74bb9dc0"
+checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
  "getrandom 0.4.3",
@@ -195,9 +195,9 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cc"
-version = "1.11.3"
+version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02f0e023adb368345ce0ca6cdfc0f24a06554468d0e8503e14a0841de79bfa69"
+checksum = "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66"
 dependencies = [
  "find-msvc-tools",
  "shlex",
@@ -461,9 +461,9 @@ dependencies = [
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.15"
+version = "0.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
+checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 
 [[package]]
 name = "foldhash"
@@ -512,14 +512,12 @@ dependencies = [
 
 [[package]]
 name = "generator"
-version = "0.8.12"
+version = "0.8.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea6c6a73cd1aa4f4f00c02b109fa55d3a9d6ecc2fc4f53177b74ed6ee23b0c53"
+checksum = "66831419d9074e766421508dff218bf79d99616bc5e56e34599d3b433714a4a4"
 dependencies = [
- "cc",
  "libc",
  "log",
- "rustversion",
  "windows-core",
  "windows-sys 0.61.2",
 ]
@@ -825,9 +823,9 @@ dependencies = [
 
 [[package]]
 name = "ntex"
-version = "4.11.1"
+version = "4.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5beca10b268e142415133f282d4819a208b6e22ec253f819ae3a7abbd3d7d22"
+checksum = "23c6dd567c44921bb31fb390887a0c092f77d13ef862184c1cbc273228f8ca9f"
 dependencies = [
  "atoi_simd",
  "base64 0.23.1",
@@ -873,9 +871,9 @@ dependencies = [
 
 [[package]]
 name = "ntex-bytes"
-version = "1.16.2"
+version = "1.16.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "443f1cb21df60d5c7a380442032179004b3714b393b91caa92ae13bfced2acbb"
+checksum = "0e2983756198a4d7eb8c6a803849c1bf8a05010e7362777c5970d53ba77833af"
 dependencies = [
  "bytes",
  "serde",
@@ -893,9 +891,9 @@ dependencies = [
 
 [[package]]
 name = "ntex-dispatcher"
-version = "4.5.0"
+version = "4.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7935537f0976378641da25069cfe2f8fdc5e604800c68b38669ed7847bec148"
+checksum = "5ab4a0be6b1d82b8ccdc35e066be6146f08cf85ba0b3c48dd269d7dbed04d0da"
 dependencies = [
  "log",
  "ntex-codec",
@@ -1000,9 +998,9 @@ dependencies = [
 
 [[package]]
 name = "ntex-io"
-version = "4.9.1"
+version = "4.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92d6a131cc8bfbaf2a59573a94ade14a7aeef68a4ec47ed58f275fc9596ebf25"
+checksum = "9832036d1e5b7c9cb3e5cdd3d6355c2406d76cd24b44aa52865dc12076b6d205"
 dependencies = [
  "bitflags",
  "log",
@@ -1040,9 +1038,9 @@ dependencies = [
 
 [[package]]
 name = "ntex-net"
-version = "4.13.1"
+version = "4.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa6a54444e9e44b0934cb29a63ac43abda991757d0da1f1489fc3014ac31cb42"
+checksum = "ea346ff9ff5dfe0878d63c10ce30183b51e71587351f4d5e811351951d1f171f"
 dependencies = [
  "bitflags",
  "cfg-if",
@@ -1067,9 +1065,9 @@ dependencies = [
 
 [[package]]
 name = "ntex-polling"
-version = "4.3.0"
+version = "4.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9e543f337adfb0bf486062939da559d6a68774845039cc6f470ddbc7e987200"
+checksum = "07d6c01cf3c91969e1515487bc4d3752e209acd504625964bc31abfb666b05b0"
 dependencies = [
  "cfg-if",
  "concurrent-queue",
@@ -1093,9 +1091,9 @@ dependencies = [
 
 [[package]]
 name = "ntex-rt"
-version = "4.10.1"
+version = "4.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "221c6e45fb02cd8a0695590244680cdeb06e78e84ebe82a6db38dc5f372bcebe"
+checksum = "c2e1134372c1cf6bafea57072d65cd0ff46d47246908472b2f5c823ca15869a9"
 dependencies = [
  "async-channel",
  "atomic-waker",
@@ -1120,9 +1118,9 @@ dependencies = [
 
 [[package]]
 name = "ntex-server"
-version = "4.6.3"
+version = "4.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "44f176ff3de3a7185fd87e4147add019bd5bfea51e1851d85e4280c9ceb22530"
+checksum = "4e5d678b0b49f566f463b93e75094d79dfedd994dbcbdd20c7c1a7a44417e070"
 dependencies = [
  "async-channel",
  "event-listener",

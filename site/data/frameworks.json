@@ -155,7 +155,7 @@
   },
   "aspnet-minimal": {
     "dir": "aspnet-minimal",
-    "description": "Minimal ASP.NET Core server using .NET 10 with Kestrel and minimal API routing.",
+    "description": "Minimal ASP.NET Core server using .NET 11 with Kestrel and minimal API routing.",
     "repo": "https://github.com/dotnet/aspnetcore",
     "type": "flagship",
     "engine": "kestrel",
@@ -169,7 +169,7 @@
     "variants": [
       {
         "dir": "aspnet-grpc",
-        "description": "ASP.NET Core gRPC server using .NET 10 preview with Kestrel.",
+        "description": "ASP.NET Core gRPC server using .NET 11 with Kestrel.",
         "repo": "https://github.com/dotnet/aspnetcore",
         "type": "flagship",
         "engine": "kestrel",
@@ -177,27 +177,13 @@
       },
       {
         "dir": "aspnet-websocket",
-        "description": "ASP.NET Core WebSocket echo server using .NET 10 preview with Kestrel and minimal API.",
+        "description": "ASP.NET Core WebSocket echo server using .NET 11 with Kestrel and minimal API.",
         "repo": "https://github.com/dotnet/aspnetcore",
         "type": "flagship",
         "engine": "kestrel",
         "mode": "standard"
       }
     ]
-  },
-  "aspnet-minimal-11": {
-    "dir": "aspnet-minimal-11",
-    "description": "aspnet-minimal on .NET 11 preview 7 with runtime async on: the same minimal API source and Kestrel, built with runtime-async=on so the runtime suspends and resumes async methods itself instead of compiler state machines. Exists to measure that one switch against aspnet-minimal.",
-    "repo": "https://github.com/dotnet/aspnetcore",
-    "type": "flagship",
-    "engine": "kestrel",
-    "mode": "standard",
-    "completeness": {
-      "routing": true,
-      "middleware": true,
-      "request": true,
-      "response": true
-    }
   },
   "aspnet-minimal-ioxide": {
     "dir": "aspnet-minimal-ioxide",
@@ -215,7 +201,7 @@
   },
   "aspnet-minimal-satorigc": {
     "dir": "aspnet-minimal-satorigc",
-    "description": "Minimal ASP.NET Core server using .NET 10 with Kestrel and minimal API routing, published self-contained with the Satori GC.",
+    "description": "Minimal ASP.NET Core server using .NET 11 with Kestrel and minimal API routing, published self-contained with the Satori GC.",
     "repo": "https://github.com/dotnet/aspnetcore",
     "type": "experimental",
     "engine": "kestrel",
@@ -476,7 +462,7 @@
   },
   "cpeak": {
     "dir": "cpeak",
-    "description": "Cpeak for Rust is an HTTP framework on hyper with one single-threaded Tokio event loop per core. Default configuration: routing, path and query parameters through the Cpeak API, JSON through res.json() (sonic-rs), Cpeak's built-in compression (gzip or brotli, per request), cpeak::sleep() for the waits and Cpeak's https option (rustls) for TLS.",
+    "description": "Cpeak for Rust is an HTTP framework on hyper with one single-threaded Tokio event loop per core. Routing, path and query parameters through the Cpeak API, JSON through res.json() (sonic-rs), Cpeak's built-in compression (gzip or brotli, per request; gzip set to level 1), cpeak::sleep() for the waits and Cpeak's https option (rustls) for TLS.",
     "repo": "https://github.com/Cododev-Technology/cpeak/tree/main/rust",
     "type": "emerging",
     "engine": "hyper",
@@ -646,7 +632,7 @@
   },
   "effinitive": {
     "dir": "effinitive",
-    "description": "Ultra-high-performance custom HTTP server for .NET 10 \u2014 built from scratch for maximum speed.",
+    "description": "Ultra-high-performance custom HTTP server for .NET 11 \u2014 built from scratch for maximum speed.",
     "repo": "https://github.com/HBartosch/Effinitive",
     "type": "experimental",
     "engine": "effinitive",
@@ -716,7 +702,7 @@
   },
   "fastendpoints": {
     "dir": "fastendpoints",
-    "description": "FastEndpoints (REPR-pattern endpoint framework on ASP.NET Core) using .NET 10 with Kestrel.",
+    "description": "FastEndpoints (REPR-pattern endpoint framework on ASP.NET Core) using .NET 11 with Kestrel.",
     "repo": "https://github.com/FastEndpoints/FastEndpoints",
     "type": "flagship",
     "engine": "kestrel",
@@ -1203,6 +1189,13 @@
       "response": true
     }
   },
+  "hidi": {
+    "dir": "hidi",
+    "description": "C++20 HTTP/2 client/server library on coroutines (kelcoro). Serves h2 on :8443 and h2c (prior knowledge) on :8082.",
+    "repo": "https://github.com/kelbon/hidi",
+    "type": "engine",
+    "engine": "hidi"
+  },
   "hirundo": {
     "dir": "hirundo",
     "description": "Minimal Hirundo engine benchmark pinned to the upstream Helidon/Nima Ring adapter with HTTP/1.1, TLS, HTTP/2, H2c, and WebSocket support.",
@@ -1686,6 +1679,48 @@
       "response": true
     }
   },
+  "mojo-http": {
+    "dir": "mojo-http",
+    "description": "mojo-http, built with Mojo 1.2.0 and its own compiler patches: its own HTTP/1.1, HTTP/2, HTTP/3 (QUIC), TLS 1.3 (AWS-LC primitives) and WebSocket implementations, routing through mojo_http's Router, static files through its Static handler (a per-worker cache that follows the disk, pre-compressed .br/.gz twins), JSON through the API layer's writer, gzip through its Compress wrapper (deflate in Mojo), fortunes through its template engine (Vue's template syntax, compiled when loaded, escaped by default), gRPC unary calls (its own protobuf codec, trailers over HTTP/2), PostgreSQL through its own driver (wire protocol, SCRAM, prepared statements, pipelined worker-local pools), one worker per CPU. The gateway and production-stack profiles run this image behind a proxy: mojo-http_caddy and mojo-http_nginx.",
+    "repo": "https://github.com/drobertson-dev/mojo-http",
+    "type": "experimental",
+    "engine": "mojo-http",
+    "mode": "standard",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
+  "mojo-http + Caddy": {
+    "dir": "mojo-http_caddy",
+    "description": "The mojo-http entry's image, unchanged, behind Caddy 2.10 for the gateway profiles: Caddy terminates TLS with HTTP/2 and HTTP/3 on 8443 and serves /static from disk with its .br/.gz twins; /baseline2, /json and /async-db go to mojo-http on 127.0.0.1:8080 over pooled HTTP/1.1.",
+    "repo": "https://github.com/drobertson-dev/mojo-http",
+    "type": "experimental",
+    "engine": "mojo-http",
+    "mode": "standard",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
+  "mojo-http + nginx": {
+    "dir": "mojo-http_nginx",
+    "description": "The mojo-http entry's image, unchanged, behind stock nginx. gateway-64 and gateway-h3: nginx terminates TLS with HTTP/2 (and HTTP/3 through its http_v3_module) on 8443 and serves /static from disk with its .gz twins; /baseline2, /json and /async-db go to mojo-http on 127.0.0.1:8080 over pooled HTTP/1.1. production-stack: nginx terminates TLS and HTTP/2 on 8443, serves /static, checks each /api request's JWT through HttpArena's shared authsvc (auth_request) and proxies /public and /api to mojo-http on 127.0.0.1:8080. Reads go through a process-wide in-memory cache (mojo_http.cache), then Redis (its own RESP client, mojo_http.redis), then PostgreSQL; a POST updates the row and drops both cached copies.",
+    "repo": "https://github.com/drobertson-dev/mojo-http",
+    "type": "experimental",
+    "engine": "mojo-http",
+    "mode": "standard",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
   "mojolicious": {
     "dir": "mojolicious",
     "description": "Mojolicious 9 on Mojo::Server::Prefork, the server hypnotoad runs, one worker per core. Routing through Mojolicious::Lite, JSON through Mojo::JSON, gzip through the renderer's own compression.",
@@ -1709,7 +1744,7 @@
   },
   "morojs": {
     "dir": "morojs",
-    "description": "MoroJS 1.8 on its native HTTP engine (@morojs/engine), clustered by the framework itself with one worker thread per core sharing the port through SO_REUSEPORT. Routing, path and query parameters and body parsing through the Moro request, JSON through res.json, compression (brotli quality 3 or gzip level 3 as the client accepts, one reused encoder per setting per worker, handed to the engine's own response path by the route middleware), static files from the built-in middleware's in-memory cache and the cache-aside through the built-in cache adapters, WebSockets through the engine's own RFC 6455 support, upgrades included, HTTP/2 through the engine's own implementation (ALPN h2 on TLS, prior knowledge on cleartext), TLS through the BoringSSL bundled with the engine.",
+    "description": "MoroJS 1.9 on its native HTTP engine (@morojs/engine), with the framework's own clustering for multi-core scaling.",
     "repo": "https://github.com/Moro-JS/moro",
     "type": "emerging",
     "engine": "@morojs/engine",

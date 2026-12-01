@@ -1,5 +1,6 @@
 use std::io;
 
+use ntex::codec::Encoder;
 use ntex::http::{HttpService, Request, Response, ResponseError, body::BodySize, h1};
 use ntex::io::{Filter, Io};
 use ntex::server::LoadBalancing;
@@ -51,34 +52,46 @@ async fn control<F: Filter>(
     Ok(ack)
 }
 
-/// Echoes frames until the peer closes. `recv` waits out write back-pressure
-/// itself, so encoding without awaiting the flush cannot grow the buffer
-/// without bound.
+/// Echoes frames until the peer closes. Each wake decodes every buffered
+/// frame (up to 32) and encodes the replies in one write-buffer access.
+/// `recv_batch` waits out write back-pressure itself, so encoding without
+/// awaiting the flush cannot grow the buffer without bound.
 async fn echo<F: Filter>(io: &Io<F>) {
     let codec = ws::Codec::new();
-    while let Ok(Some(frame)) = io.recv(&codec).await {
-        let msg = match frame {
-            ws::Frame::Text(text) => match ByteString::try_from(text) {
-                Ok(text) => ws::Message::Text(text),
-                Err(_) => break,
-            },
-            ws::Frame::Binary(bin) => ws::Message::Binary(bin),
-            // A fragmented message goes back fragment by fragment; the codec
-            // checks the sequence, and the UTF-8 of a text message across it.
-            ws::Frame::Continuation(item) => ws::Message::Continuation(item),
-            ws::Frame::Ping(msg) => ws::Message::Pong(msg),
-            // Echo the peer's code. A server cannot send every code it can
-            // receive (1010 is client-only), so answer those with 1000.
-            ws::Frame::Close(reason) => {
-                if io.encode(ws::Message::Close(reason), &codec).is_err() {
-                    let normal = ws::CloseCode::Normal.into();
-                    let _ = io.encode(ws::Message::Close(Some(normal)), &codec);
+    let mut frames = Vec::with_capacity(32);
+    loop {
+        // frames decoded before an error are still answered
+        let res = io.recv_batch(&codec, &mut frames, 32).await;
+        let stop = io.with_write_src(|buf| {
+            for frame in frames.drain(..) {
+                let msg = match frame {
+                    ws::Frame::Text(text) => match ByteString::try_from(text) {
+                        Ok(text) => ws::Message::Text(text),
+                        Err(_) => return true,
+                    },
+                    ws::Frame::Binary(bin) => ws::Message::Binary(bin),
+                    // A fragmented message goes back fragment by fragment; the codec
+                    // checks the sequence, and the UTF-8 of a text message across it.
+                    ws::Frame::Continuation(item) => ws::Message::Continuation(item),
+                    ws::Frame::Ping(msg) => ws::Message::Pong(msg),
+                    // Echo the peer's code. A server cannot send every code it can
+                    // receive (1010 is client-only), so answer those with 1000.
+                    ws::Frame::Close(reason) => {
+                        if codec.encode(ws::Message::Close(reason), buf).is_err() {
+                            let normal = ws::CloseCode::Normal.into();
+                            let _ = codec.encode(ws::Message::Close(Some(normal)), buf);
+                        }
+                        return true;
+                    }
+                    ws::Frame::Pong(_) => continue,
+                };
+                if codec.encode(msg, buf).is_err() {
+                    return true;
                 }
-                break;
             }
-            ws::Frame::Pong(_) => continue,
-        };
-        if io.encode(msg, &codec).is_err() {
+            false
+        });
+        if res.is_err() || !matches!(stop, Ok(false)) {
             break;
         }
     }
@@ -88,7 +101,7 @@ async fn echo<F: Filter>(io: &Io<F>) {
 #[ntex::main]
 async fn main() -> io::Result<()> {
     ntex::server::build()
-        .backlog(1024)
+        .backlog(8192)
         // each worker accepts on its own `SO_REUSEPORT` listener
         .load_balancing(LoadBalancing::Reuseport)
         .bind(
