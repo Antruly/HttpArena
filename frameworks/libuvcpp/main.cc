@@ -706,6 +706,19 @@ void copy_tags(uvcpp_json_builder& b, uvcpp_json_node obj,
 /// have one, and this handler has never added it.
 bool build_async_db_json(std::string& out, const uvcpp_db_table& table) {
   const std::vector<uvcpp_db_row>& rows = table.rows();
+  // `uvcpp_db_row::operator[](const std::string&)` is a linear column-name
+  // scan, and this handler reads nine columns per row. Resolve the positions
+  // once per response and index the row's cells directly; the SELECT list is
+  // fixed, so the lookup result cannot change mid-table.
+  const size_t c_active = table.column_index("active");
+  const size_t c_category = table.column_index("category");
+  const size_t c_id = table.column_index("id");
+  const size_t c_name = table.column_index("name");
+  const size_t c_price = table.column_index("price");
+  const size_t c_quantity = table.column_index("quantity");
+  const size_t c_rating_count = table.column_index("rating_count");
+  const size_t c_rating_score = table.column_index("rating_score");
+  const size_t c_tags = table.column_index("tags");
   uvcpp_json_builder b;
   uvcpp_json_node root = b.make_object();
   b.set_root(root);
@@ -714,16 +727,16 @@ bool build_async_db_json(std::string& out, const uvcpp_db_table& table) {
   for (size_t i = 0; i < rows.size(); ++i) {
     const uvcpp_db_row& row = rows[i];
     uvcpp_json_node o = b.push_object(arr);
-    b.add_bool(o, "active", row["active"].to_bool());
-    b.add_string(o, "category", row["category"].to_text());
-    b.add_int(o, "id", row["id"].to_int64());
-    b.add_string(o, "name", row["name"].to_text());
-    b.add_int(o, "price", row["price"].to_int64());
-    b.add_int(o, "quantity", row["quantity"].to_int64());
+    b.add_bool(o, "active", row[c_active].to_bool());
+    b.add_string(o, "category", row[c_category].bytes());
+    b.add_int(o, "id", row[c_id].to_int64());
+    b.add_string(o, "name", row[c_name].bytes());
+    b.add_int(o, "price", row[c_price].to_int64());
+    b.add_int(o, "quantity", row[c_quantity].to_int64());
     uvcpp_json_node r = b.add_object(o, "rating");
-    b.add_int(r, "count", row["rating_count"].to_int64());
-    b.add_int(r, "score", row["rating_score"].to_int64());
-    copy_tags(b, o, row["tags"].to_text());
+    b.add_int(r, "count", row[c_rating_count].to_int64());
+    b.add_int(r, "score", row[c_rating_score].to_int64());
+    copy_tags(b, o, row[c_tags].bytes());
   }
 
   const json_write_status st = uvcpp_json_write(root, out);
