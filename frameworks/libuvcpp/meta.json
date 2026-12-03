@@ -40,5 +40,6 @@
     "latency-1m",
     "latency-10k"
   ],
+  "spec": ["h1", "h2", "h3", "ws"],
   "maintainers": ["Antruly"]
 }

@@ -614,6 +614,58 @@ void handle_pipeline(uvcpp_web_request&, uvcpp_web_response& resp,
   resp.end();
 }
 
+// ---------------------------------------------------------------------------
+// /spec -- the route the protocol-compliance suites probe
+// ---------------------------------------------------------------------------
+//
+// The contract is in site/content/docs/test-profiles/compliance/implementation:
+// GET and HEAD answer a fixed text body, OPTIONS answers 200 with Allow, POST
+// echoes the body byte-for-byte, and /spec/headers lists the request headers.
+// It sits on the same uvcpp_web_app parser/router as the benchmarked routes;
+// nothing here is measured.
+
+void handle_spec_text(uvcpp_web_request&, uvcpp_web_response& resp,
+                      uvcpp_web_next) {
+  // h2spec skips one flow-control test when the response body is shorter than
+  // five bytes; "spec ok" is the reference body.
+  resp.text("spec ok");
+  resp.end();
+}
+
+void handle_spec_post(uvcpp_web_request& req, uvcpp_web_response& resp,
+                      uvcpp_web_next) {
+  resp.body(req.body_data(), req.body_size(), "application/octet-stream");
+  resp.end();
+}
+
+void handle_spec_options(uvcpp_web_request&, uvcpp_web_response& resp,
+                         uvcpp_web_next) {
+  resp.set_header("Allow", "GET, HEAD, POST, OPTIONS");
+  resp.end();
+}
+
+void handle_spec_headers(uvcpp_web_request& req, uvcpp_web_response& resp,
+                         uvcpp_web_next) {
+  std::string out;
+  for (const http_header& h : req.headers()) {
+    out += h.name;
+    out += ": ";
+    out += h.value;
+    out += '\n';
+  }
+  resp.text(out);
+  resp.end();
+}
+
+void register_spec_routes(uvcpp_web_app& app) {
+  app.get("/spec", handle_spec_text);
+  app.head("/spec", handle_spec_text);
+  app.options("/spec", handle_spec_options);
+  app.post("/spec", handle_spec_post);
+  app.get("/spec/headers", handle_spec_headers);
+  app.post("/spec/headers", handle_spec_headers);
+}
+
 void handle_json(uvcpp_web_request& req, uvcpp_web_response& resp,
                  uvcpp_web_next) {
   const std::string* count = req.param("count");
@@ -1344,6 +1396,9 @@ int main() {
   h1.get("/baseline11", handle_baseline11);
   h1.post("/baseline11", handle_baseline11);
   h1.get("/pipeline", handle_pipeline);
+  // The compliance route lives on the same listener/parser/router as the
+  // benchmarked routes; h1 and h2c are the two protocols this app serves.
+  register_spec_routes(h1);
   h1.get("/json/:count", handle_json);
   h1.post("/echo", handle_echo);
   h1.get("/delay/:ms", [&h1](uvcpp_web_request& req, uvcpp_web_response& resp,
@@ -1500,6 +1555,7 @@ int main() {
 
   h2c.get("/baseline2", handle_baseline2);
   h2c.get("/json/:count", handle_json);
+  register_spec_routes(h2c);
 
   {
     const int rc = h2c.start_background();
@@ -1525,6 +1581,7 @@ int main() {
 
     h2.get("/baseline2", handle_baseline2);
     h2.serve_static("/static", kStaticRoot, kStaticOpts);
+    register_spec_routes(h2);
     // unary-grpc-tls: the same service the h2c leg answers, reached over TLS.
     h2.post("/benchmark.BenchmarkService/GetSum", handle_grpc_sum);
 
