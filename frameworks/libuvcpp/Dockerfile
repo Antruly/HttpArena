@@ -519,7 +519,7 @@ ARG LIBUVCPP_REPO=https://github.com/Antruly/libuvcpp.git
 # `disabled` (capacity 0). This is the same zero-table response-header shape
 # that produced the verified H3 result, with the policy exposed for explicit
 # `automatic`/`fixed` runs. Pin the full 40-character SHA for the benchmark.
-ARG LIBUVCPP_REF=17b5480df99fb6ac46cbb58bd5ae5b1d235f1a6a
+ARG LIBUVCPP_REF=f36413edb2ad4e277878d119ab0ad40bce6dee55
 
 ARG OPENSSL_VERSION=3.5.0
 
