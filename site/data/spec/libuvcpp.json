@@ -20,7 +20,7 @@
           "id": "generic/3.8/1",
           "test": "Sends a GOAWAY frame",
           "expected": "Connection closed or PING Frame (length:8, flags:0x01, stream_id:0, opaque_data:h2spec\\x00\\x00)",
-          "got": "Timeout"
+          "got": "Error: read tcp 127.0.0.1:41518->127.0.0.1:8082: read: connection reset by peer"
         },
         {
           "id": "http2/3.5/2",
@@ -32,25 +32,19 @@
           "id": "http2/7/1",
           "test": "Sends a GOAWAY frame with unknown error code",
           "expected": "Connection closed or PING Frame (length:8, flags:0x01, stream_id:0, opaque_data:h2spec\\x00\\x00)",
-          "got": "Timeout"
+          "got": "Error: read tcp 127.0.0.1:42410->127.0.0.1:8082: read: connection reset by peer"
         }
       ],
       "listeners": {
         "tls": {
-          "passed": 144,
+          "passed": 145,
           "total": 146,
           "failed": [
-            {
-              "id": "generic/3.8/1",
-              "test": "Sends a GOAWAY frame",
-              "expected": "Connection closed or PING Frame (length:8, flags:0x01, stream_id:0, opaque_data:h2spec\\x00\\x00)",
-              "got": "Timeout"
-            },
             {
               "id": "http2/7/1",
               "test": "Sends a GOAWAY frame with unknown error code",
               "expected": "Connection closed or PING Frame (length:8, flags:0x01, stream_id:0, opaque_data:h2spec\\x00\\x00)",
-              "got": "Timeout"
+              "got": "Error: read tcp 127.0.0.1:5468->127.0.0.1:8443: read: connection reset by peer"
             }
           ]
         },
@@ -62,7 +56,7 @@
               "id": "generic/3.8/1",
               "test": "Sends a GOAWAY frame",
               "expected": "Connection closed or PING Frame (length:8, flags:0x01, stream_id:0, opaque_data:h2spec\\x00\\x00)",
-              "got": "Timeout"
+              "got": "Error: read tcp 127.0.0.1:41518->127.0.0.1:8082: read: connection reset by peer"
             },
             {
               "id": "http2/3.5/2",
@@ -74,7 +68,7 @@
               "id": "http2/7/1",
               "test": "Sends a GOAWAY frame with unknown error code",
               "expected": "Connection closed or PING Frame (length:8, flags:0x01, stream_id:0, opaque_data:h2spec\\x00\\x00)",
-              "got": "Timeout"
+              "got": "Error: read tcp 127.0.0.1:42410->127.0.0.1:8082: read: connection reset by peer"
             }
           ]
         }
