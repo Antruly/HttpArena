@@ -5,25 +5,10 @@
     "h1": {
       "tool": "http11probe",
       "version": "d50d818",
-      "passed": 157,
+      "passed": 159,
       "total": 159,
       "warnings": 20,
-      "failed": [
-        {
-          "id": "MAL-LONG-URL",
-          "test": "100KB URL should be rejected with 414 URI Too Long",
-          "expected": "400/414/431 or close",
-          "got": "no response, timed out",
-          "level": "Should"
-        },
-        {
-          "id": "MAL-LONG-METHOD",
-          "test": "100KB method name should be rejected",
-          "expected": "400, 501 or close",
-          "got": "no response, timed out",
-          "level": "Should"
-        }
-      ]
+      "failed": []
     },
     "h2": {
       "tool": "h2spec",
