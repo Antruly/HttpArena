@@ -515,11 +515,12 @@ ARG LIBUVCPP_REPO=https://github.com/Antruly/libuvcpp.git
 # library's CHANGELOG/RELEASE notes; the entry below opts into the view only for
 # the two-parameter shape, so extra query parameters still take the old path.
 #
-# 1.13.2-dev: the QPACK encoder dynamic table is a runtime policy, default
+# 1.14.0-dev: the QPACK encoder dynamic table is a runtime policy, default
 # `disabled` (capacity 0). This is the same zero-table response-header shape
 # that produced the verified H3 result, with the policy exposed for explicit
 # `automatic`/`fixed` runs. Pin the full 40-character SHA for the benchmark.
-ARG LIBUVCPP_REF=f36413edb2ad4e277878d119ab0ad40bce6dee55
+# The pin is the head of release/1.14.0, the tree the 1.14.0 release is cut from.
+ARG LIBUVCPP_REF=c41076329096b45f331a28fd9d8fd330271a823c
 
 ARG OPENSSL_VERSION=3.5.0
 
