@@ -1514,6 +1514,12 @@ int main() {
     h1_tls.set_loops(loops);
     h1_tls.enable_ssl(kCertFile, kKeyFile);
 
+    // CON-1M-TLS drives the baseline GET on this listener. Without it
+    // :8081 answered 404 to every request of the ramp (gcannon reported
+    // "unexpected status" at 1024 connections and the profile saved 0 rps),
+    // while the same route on :8080 held the million.
+    h1_tls.get("/baseline11", handle_baseline11);
+    h1_tls.post("/baseline11", handle_baseline11);
     h1_tls.get("/json/:count", handle_json);
     h1_tls.post("/echo", handle_echo);
     h1_tls.serve_static("/static", kStaticRoot, kStaticOpts);
