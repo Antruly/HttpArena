@@ -758,7 +758,27 @@ void copy_tags(uvcpp_json_builder& b, uvcpp_json_node obj,
 /// have one, and this handler has never added it.
 bool build_async_db_json(std::string& out, const uvcpp_db_table& table) {
   const std::vector<uvcpp_db_row>& rows = table.rows();
+
+  // Resolve the column names **once per response**, not once per row. The
+  // row's `operator[](const std::string&)` is a linear column-name scan, so the
+  // old loop did nine scans for every item. The indexes stay valid for every
+  // row because they are positions in the shared column snapshot; a missing
+  // column still reads as the same static NULL value.
+  const size_t col_active       = table.column_index("active");
+  const size_t col_category     = table.column_index("category");
+  const size_t col_id           = table.column_index("id");
+  const size_t col_name         = table.column_index("name");
+  const size_t col_price        = table.column_index("price");
+  const size_t col_quantity     = table.column_index("quantity");
+  const size_t col_rating_count = table.column_index("rating_count");
+  const size_t col_rating_score = table.column_index("rating_score");
+  const size_t col_tags         = table.column_index("tags");
+
   uvcpp_json_builder b;
+  // The response has at most `limit` rows (50 in the profile). Reserve a
+  // reasonable node/string pool up front so the builder's geometric growth
+  // does not allocate for each row; these are hints, not limits.
+  b.reserve(rows.size() * 16 + 16, rows.size() * 256 + 256);
   uvcpp_json_node root = b.make_object();
   b.set_root(root);
   b.add_int(root, "count", static_cast<long long>(rows.size()));
@@ -766,16 +786,19 @@ bool build_async_db_json(std::string& out, const uvcpp_db_table& table) {
   for (size_t i = 0; i < rows.size(); ++i) {
     const uvcpp_db_row& row = rows[i];
     uvcpp_json_node o = b.push_object(arr);
-    b.add_bool(o, "active", row["active"].to_bool());
-    b.add_string(o, "category", row["category"].to_text());
-    b.add_int(o, "id", row["id"].to_int64());
-    b.add_string(o, "name", row["name"].to_text());
-    b.add_int(o, "price", row["price"].to_int64());
-    b.add_int(o, "quantity", row["quantity"].to_int64());
+    b.add_bool(o, "active", row[col_active].to_bool());
+    // `bytes()` is the raw text already held by the value; `to_text()`
+    // constructs another std::string for every text cell. The three text
+    // columns here are exactly that storage, so pass the view through.
+    b.add_string(o, "category", row[col_category].bytes());
+    b.add_int(o, "id", row[col_id].to_int64());
+    b.add_string(o, "name", row[col_name].bytes());
+    b.add_int(o, "price", row[col_price].to_int64());
+    b.add_int(o, "quantity", row[col_quantity].to_int64());
     uvcpp_json_node r = b.add_object(o, "rating");
-    b.add_int(r, "count", row["rating_count"].to_int64());
-    b.add_int(r, "score", row["rating_score"].to_int64());
-    copy_tags(b, o, row["tags"].to_text());
+    b.add_int(r, "count", row[col_rating_count].to_int64());
+    b.add_int(r, "score", row[col_rating_score].to_int64());
+    copy_tags(b, o, row[col_tags].bytes());
   }
 
   const json_write_status st = uvcpp_json_write(root, out);
