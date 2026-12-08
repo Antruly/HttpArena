@@ -1765,6 +1765,7 @@ int main() {
     h1.http_server()->set_request_timeout_ms(5000);
     h1.http_server()->set_idle_timeout_ms(5000);
     h1.http_server()->set_max_queued_writes(1024);
+    h1.http_server()->set_max_chunk_count(32768);
   }
 
   h1.get("/baseline11", handle_baseline11);
@@ -1896,6 +1897,7 @@ int main() {
       h1_tls.http_server()->set_request_timeout_ms(5000);
       h1_tls.http_server()->set_idle_timeout_ms(5000);
       h1_tls.http_server()->set_max_queued_writes(1024);
+      h1_tls.http_server()->set_max_chunk_count(32768);
     }
     h1_tls.enable_ssl(kCertFile, kKeyFile);
 
@@ -1949,6 +1951,7 @@ int main() {
     h2c.http_server()->set_request_timeout_ms(5000);
     h2c.http_server()->set_idle_timeout_ms(5000);
     h2c.http_server()->set_max_queued_writes(1024);
+    h2c.http_server()->set_max_chunk_count(32768);
   }
 
   h2c.get("/baseline2", handle_baseline2);
@@ -1979,6 +1982,7 @@ int main() {
       h2.http_server()->set_request_timeout_ms(5000);
       h2.http_server()->set_idle_timeout_ms(5000);
       h2.http_server()->set_max_queued_writes(1024);
+      h2.http_server()->set_max_chunk_count(32768);
     }
     h2.enable_ssl(kCertFile, kKeyFile);  // HTTP/2 is on by default; the ALPN
                                          // list stays the framework's own
@@ -2094,6 +2098,7 @@ int main() {
     // before both (it answers UV_EBUSY once the endpoint exists).
     h3.set_quic_ssl_context(&quic_tls);
     h3.set_header_timeout_ms(5000);
+    h3.set_max_chunk_count(32768);
     h3.get("/baseline2", handle_baseline2_h3);
     // static-h3: the same tree the h1/h2 legs serve. on_request() is the
     // no-route-match handler, so /baseline2 above still wins and everything
