@@ -1,0 +1,9 @@
+use valk.time
+
++ fn delay(ctx: &RouteCtx) {
+    let ms = (ctx.route.param_view(ctx.req.path, "ms") !? "").to_uint() !? 0
+    if ms > 0 : time.sleep_ms(ms)
+    resp_buf.clear()
+    resp_buf.write_uint_ascii(ms)
+    ctx.res.send(resp_buf.view(0, resp_buf.length), 200, "text/plain")
+}

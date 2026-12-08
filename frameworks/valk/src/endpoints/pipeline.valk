@@ -1,0 +1,3 @@
++ fn pipeline(ctx: &RouteCtx) {
+    ctx.res.send("ok", 200, "text/plain")
+}

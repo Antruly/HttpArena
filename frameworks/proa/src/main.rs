@@ -1,7 +1,10 @@
 mod fortunes;
 mod grpc;
 mod h3_server;
+mod ktls;
+mod park;
 mod static_files;
+mod timer;
 mod ws;
 
 use std::{
@@ -9,11 +12,12 @@ use std::{
     convert::Infallible,
     env,
     fs::File,
+    future::poll_fn,
     io::{self, BufReader},
     net::SocketAddr,
     pin::Pin,
     sync::{Arc, LazyLock},
-    task::{Context, Poll},
+    task::{Context, Poll, ready},
     time::Duration,
 };
 
@@ -46,9 +50,8 @@ use rustls::ServerConfig;
 use serde::{Deserialize, Serialize};
 use socket2::{Domain, Protocol, Socket, Type};
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf},
+    io::{AsyncRead, ReadBuf},
     net::{TcpListener, TcpStream},
-    time::sleep,
 };
 use tokio_rustls::TlsAcceptor;
 
@@ -137,13 +140,16 @@ struct DatasetItem {
     rating: Rating,
 }
 
-#[derive(Serialize)]
+// The dataset responses (JSON TLS, JSON compressed, JSON over h2c) are written by
+// simd-json-derive, whose generated code emits the keys as literals: about twice
+// as fast as going through serde for this shape, byte for byte the same output.
+#[derive(simd_json_derive::Serialize)]
 struct RatingOut {
     score: i64,
     count: i64,
 }
 
-#[derive(Serialize)]
+#[derive(simd_json_derive::Serialize)]
 struct ProcessedItem<'a> {
     id: i64,
     name: &'a str,
@@ -156,7 +162,7 @@ struct ProcessedItem<'a> {
     total: i64,
 }
 
-#[derive(Serialize)]
+#[derive(simd_json_derive::Serialize)]
 struct JsonResponse<'a> {
     items: &'a [ProcessedItem<'a>],
     count: usize,
@@ -271,7 +277,7 @@ fn build_tls_config(
     certs: Vec<rustls::pki_types::CertificateDer<'static>>,
     key: rustls::pki_types::PrivateKeyDer<'static>,
     alpn: &[&[u8]],
-) -> Option<Arc<ServerConfig>> {
+) -> Option<ServerConfig> {
     // Prefer TLS_AES_128_GCM_SHA256 over AES-256-GCM for faster bulk AES-NI throughput
     // while enforcing TLS 1.3 AEAD-only posture.
     let mut provider = rustls::crypto::aws_lc_rs::default_provider();
@@ -290,7 +296,7 @@ fn build_tls_config(
     config.send_half_rtt_data = true;
     config.send_tls13_tickets = 0;
     config.alpn_protocols = alpn.iter().map(|p| p.to_vec()).collect();
-    Some(Arc::new(config))
+    Some(config)
 }
 
 fn load_tls_bundle() -> Option<TlsBundle> {
@@ -303,9 +309,12 @@ fn load_tls_bundle() -> Option<TlsBundle> {
         .ok()?;
     let key = rustls_pemfile::private_key(&mut BufReader::new(key_file)).ok()??;
 
-    let h1 = build_tls_config(certs.clone(), key.clone_key(), &[b"http/1.1"])?;
-    let h2 = build_tls_config(certs.clone(), key.clone_key(), &[b"h2"])?;
-    let h3_tls = build_tls_config(certs, key, &[b"h3"])?;
+    let mut h1 = build_tls_config(certs.clone(), key.clone_key(), &[b"http/1.1"])?;
+    // Lets the HTTP/1.1 port hand a session to kernel TLS after the handshake.
+    h1.enable_secret_extraction = true;
+    let h1 = Arc::new(h1);
+    let h2 = Arc::new(build_tls_config(certs.clone(), key.clone_key(), &[b"h2"])?);
+    let h3_tls = Arc::new(build_tls_config(certs, key, &[b"h3"])?);
     let h3 = h3_server::build_quinn_config(h3_tls);
     Some(TlsBundle { h1, h2, h3 })
 }
@@ -313,6 +322,9 @@ fn load_tls_bundle() -> Option<TlsBundle> {
 fn reuseport_listener(addr: SocketAddr) -> io::Result<std::net::TcpListener> {
     let sock = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
     sock.set_reuse_address(true)?;
+    // Accepted sockets inherit TCP_NODELAY from the listener on Linux, which saves
+    // a setsockopt on every connection.
+    sock.set_tcp_nodelay(true)?;
     #[cfg(unix)]
     sock.set_reuse_port(true)?;
     sock.set_nonblocking(true)?;
@@ -331,118 +343,77 @@ fn build_h2() -> http2::Builder<TokioExecutor> {
     h2
 }
 
-struct PrefixedStream {
-    prefix: [u8; 4],
-    pos: usize,
-    len: usize,
-    inner: TcpStream,
+/// HTTP/1.1 settings shared by every connection of a worker. `pipeline_flush`
+/// stays off: a parked connection must have flushed everything it buffered.
+fn build_h1() -> &'static http1::Builder {
+    let mut h1 = http1::Builder::new();
+    h1.keep_alive(true).pipeline_flush(false).writev(false);
+    Box::leak(Box::new(h1))
 }
 
-impl AsyncRead for PrefixedStream {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        if self.pos < self.len {
-            let rem = self.len - self.pos;
-            let take = rem.min(buf.remaining());
-            buf.put_slice(&self.prefix[self.pos..self.pos + take]);
-            self.pos += take;
-            return Poll::Ready(Ok(()));
+thread_local! {
+    static FIRST_READ: RefCell<Box<[u8]>> = RefCell::new(vec![0u8; 8 * 1024].into_boxed_slice());
+}
+
+/// Reads what the client sent first, enough to tell an HTTP/2 prior-knowledge
+/// preface from an HTTP/1.1 request. The bytes are replayed into whichever
+/// protocol serves the connection, so this read replaces hyper's own first read
+/// rather than adding a peek in front of it.
+async fn read_first(stream: &mut TcpStream) -> io::Result<Bytes> {
+    let mut seen = Vec::new();
+    loop {
+        let chunk = poll_fn(|cx| {
+            FIRST_READ.with_borrow_mut(|scratch| {
+                let mut buf = ReadBuf::new(scratch);
+                ready!(Pin::new(&mut *stream).poll_read(cx, &mut buf))?;
+                Poll::Ready(Ok::<_, io::Error>(Bytes::copy_from_slice(buf.filled())))
+            })
+        })
+        .await?;
+        if chunk.is_empty() {
+            return Ok(Bytes::from(seen));
         }
-        Pin::new(&mut self.inner).poll_read(cx, buf)
-    }
-}
-
-impl AsyncWrite for PrefixedStream {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.inner).poll_write(cx, buf)
-    }
-
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.inner).poll_flush(cx)
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.inner).poll_shutdown(cx)
-    }
-
-    fn poll_write_vectored(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        bufs: &[io::IoSlice<'_>],
-    ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.inner).poll_write_vectored(cx, bufs)
-    }
-
-    fn is_write_vectored(&self) -> bool {
-        self.inner.is_write_vectored()
-    }
-}
-
-async fn serve_ambiguous_prefix(
-    mut stream: TcpStream,
-    h1: http1::Builder,
-    h2: http2::Builder<TokioExecutor>,
-    h1_app: Router,
-    grpc_app: Router,
-) {
-    let mut prefix = [0u8; 4];
-    let mut len = 0usize;
-    while len < 4 {
-        match stream.read(&mut prefix[len..4]).await {
-            Ok(0) | Err(_) => return,
-            Ok(n) => {
-                len += n;
-                if prefix[..len] != H2_PREFACE[..len] {
-                    break;
-                }
-            }
+        if seen.is_empty() && (chunk.len() >= H2_PREFACE.len() || !H2_PREFACE.starts_with(&chunk)) {
+            return Ok(chunk);
+        }
+        seen.extend_from_slice(&chunk);
+        if seen.len() >= H2_PREFACE.len() || !H2_PREFACE.starts_with(&seen) {
+            return Ok(Bytes::from(seen));
         }
     }
-    let io = TokioIo::new(PrefixedStream {
-        prefix,
-        pos: 0,
-        len,
-        inner: stream,
-    });
-    if len == 4 && &prefix == H2_PREFACE {
-        let _ = h2
-            .serve_connection(io, TowerToHyperService::new(grpc_app))
-            .await;
-    } else {
-        let _ = h1
-            .serve_connection(io, TowerToHyperService::new(h1_app))
-            .with_upgrades()
-            .await;
-    }
 }
 
-fn serve_tls_h1(listener: TcpListener, acceptor: TlsAcceptor, app: Router) {
+/// HTTP/1.1 over TLS 1.3. A worker already holding more than 1,024 connections
+/// (`park::crowded`) hands each new session to kernel TLS after the handshake, which
+/// leaves no rustls state or buffers behind it (about 10 KiB a connection). Below
+/// that, sessions stay in rustls: on CPUs without VAES, aws-lc's AES-GCM in user
+/// space is cheaper per request than the kernel's.
+fn serve_tls_h1(listener: TcpListener, config: Arc<ServerConfig>, kernel_tls: bool, app: Router) {
     tokio::spawn(async move {
-        let mut h1 = http1::Builder::new();
-        h1.keep_alive(true).pipeline_flush(true);
+        let h1 = build_h1();
+        let acceptor = TlsAcceptor::from(Arc::clone(&config));
         loop {
             let Ok((stream, _)) = listener.accept().await else {
                 continue;
             };
-            let _ = stream.set_nodelay(true);
-            let acceptor = acceptor.clone();
-            let service = TowerToHyperService::new(app.clone());
-            let h1 = h1.clone();
-            tokio::spawn(async move {
-                let Ok(tls_stream) = acceptor.accept(stream).await else {
-                    return;
-                };
-                let _ = h1
-                    .serve_connection(TokioIo::new(tls_stream), service)
-                    .await;
-            });
+            let app = app.clone();
+            if kernel_tls && park::crowded() {
+                let config = Arc::clone(&config);
+                tokio::spawn(async move {
+                    let Ok(stream) = Box::pin(ktls::accept(stream, &config)).await else {
+                        return;
+                    };
+                    park::serve(stream, Bytes::new(), h1, app).await;
+                });
+            } else {
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    let Ok(stream) = Box::pin(acceptor.accept(stream)).await else {
+                        return;
+                    };
+                    park::serve(stream, Bytes::new(), h1, app).await;
+                });
+            }
         }
     });
 }
@@ -454,7 +425,6 @@ fn serve_h2c(listener: TcpListener, app: Router) {
             let Ok((stream, _)) = listener.accept().await else {
                 continue;
             };
-            let _ = stream.set_nodelay(true);
             let service = TowerToHyperService::new(app.clone());
             tokio::spawn(h2.serve_connection(TokioIo::new(stream), service));
         }
@@ -468,7 +438,6 @@ fn serve_tls_h2(listener: TcpListener, acceptor: TlsAcceptor, app: Router) {
             let Ok((stream, _)) = listener.accept().await else {
                 continue;
             };
-            let _ = stream.set_nodelay(true);
             let acceptor = acceptor.clone();
             let service = TowerToHyperService::new(app.clone());
             let h2 = h2.clone();
@@ -476,9 +445,7 @@ fn serve_tls_h2(listener: TcpListener, acceptor: TlsAcceptor, app: Router) {
                 let Ok(tls_stream) = acceptor.accept(stream).await else {
                     return;
                 };
-                let _ = h2
-                    .serve_connection(TokioIo::new(tls_stream), service)
-                    .await;
+                let _ = h2.serve_connection(TokioIo::new(tls_stream), service).await;
             });
         }
     });
@@ -489,40 +456,29 @@ async fn serve_port_8080(
     h1_app: Router,
     grpc_app: Router,
 ) -> io::Result<()> {
-    let mut h1 = http1::Builder::new();
-    h1.keep_alive(true).pipeline_flush(true);
+    let h1 = build_h1();
     let h2 = build_h2();
     loop {
-        let Ok((stream, _)) = listener.accept().await else {
+        let Ok((mut stream, _)) = listener.accept().await else {
             continue;
         };
-        let _ = stream.set_nodelay(true);
-        let h1 = h1.clone();
         let h2 = h2.clone();
         let h1_app = h1_app.clone();
         let grpc_app = grpc_app.clone();
         tokio::spawn(async move {
-            let mut peek = [0u8; 4];
-            let Ok(n) = stream.peek(&mut peek).await else {
+            let Ok(first) = read_first(&mut stream).await else {
                 return;
             };
-            if n == 0 {
+            if first.is_empty() {
                 return;
             }
-            if peek[0] == b'P' && (n == 1 || peek[..n] == H2_PREFACE[..n]) {
-                if n == 4 && &peek == H2_PREFACE {
-                    let service = TowerToHyperService::new(grpc_app);
-                    let _ = Box::pin(h2.serve_connection(TokioIo::new(stream), service)).await;
-                } else {
-                    Box::pin(serve_ambiguous_prefix(stream, h1, h2, h1_app, grpc_app)).await;
-                }
+            if first.starts_with(H2_PREFACE) {
+                let io = TokioIo::new(park::replaying(stream, first));
+                let service = TowerToHyperService::new(grpc_app);
+                let _ = Box::pin(h2.serve_connection(io, service)).await;
                 return;
             }
-            let service = TowerToHyperService::new(h1_app);
-            let _ = h1
-                .serve_connection(TokioIo::new(stream), service)
-                .with_upgrades()
-                .await;
+            park::serve(stream, first, h1, h1_app).await;
         });
     }
 }
@@ -544,6 +500,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     LazyLock::force(&DATASET);
     let tls_bundle = load_tls_bundle();
+    let kernel_tls = tls_bundle.is_some() && ktls::supported();
+    if !kernel_tls {
+        eprintln!("kernel TLS unavailable: every HTTP/1.1 TLS session stays in rustls");
+    }
     let http_addr: SocketAddr = "0.0.0.0:8080".parse()?;
     let tls_h1_addr: SocketAddr = "0.0.0.0:8081".parse()?;
     let h2c_addr: SocketAddr = "0.0.0.0:8082".parse()?;
@@ -576,6 +536,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .enable_all()
                 .build()?;
             rt.block_on(async move {
+                timer::start()?;
                 if let Some(config) = db_config {
                     let pool = Pool::builder(Manager::new(config, NoTls))
                         .max_size(per_worker)
@@ -592,7 +553,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .route("/echo", post(echo_body));
                     serve_tls_h1(
                         TcpListener::from_std(std_tls)?,
-                        TlsAcceptor::from(tls_cfg),
+                        tls_cfg,
+                        kernel_tls,
                         tls_app,
                     );
                 }
@@ -733,7 +695,7 @@ fn text_number(value: impl itoa::Integer) -> impl IntoResponse {
 
 async fn delay(Path(milliseconds): Path<u64>) -> impl IntoResponse {
     if milliseconds != 0 {
-        sleep(Duration::from_millis(milliseconds)).await;
+        timer::delay(Duration::from_millis(milliseconds)).await;
     }
     text_number(milliseconds)
 }
@@ -797,8 +759,14 @@ fn write_dataset_json(out: &mut Vec<u8>, count: usize, multiplier: i64) -> Resul
                 total: item.price * item.quantity * multiplier,
             });
         }
-        sonic_rs::to_writer(out, &JsonResponse { items: &items, count })
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        simd_json_derive::Serialize::json_write(
+            &JsonResponse {
+                items: &items,
+                count,
+            },
+            out,
+        )
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     } else {
         let items: Vec<_> = dataset[..count]
             .iter()
@@ -817,8 +785,14 @@ fn write_dataset_json(out: &mut Vec<u8>, count: usize, multiplier: i64) -> Resul
                 total: item.price * item.quantity * multiplier,
             })
             .collect();
-        sonic_rs::to_writer(out, &JsonResponse { items: &items, count })
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        simd_json_derive::Serialize::json_write(
+            &JsonResponse {
+                items: &items,
+                count,
+            },
+            out,
+        )
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     }
     Ok(())
 }

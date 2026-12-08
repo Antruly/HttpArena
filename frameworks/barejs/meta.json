@@ -1,7 +1,7 @@
 {
   "display_name": "barejs",
   "language": "TS",
-  "type": "emerging",
+  "type": "experimental",
   "mode": "standard",
   "completeness": {
     "routing": true,
@@ -12,6 +12,7 @@
   "engine": "bun",
   "description": "JIT-specialized web framework for Bun with zero-allocation context pooling, built-in compression middleware, static file handler, and native WebSocket routing.",
   "repo": "https://github.com/xarhang/bareJS",
+  "website": "https://xarhang.github.io/bareJS/",
   "enabled": true,
   "spec": [
     "h1",

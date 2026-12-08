@@ -2,13 +2,12 @@
 """Run gcannon --rate for a held-connection profile; report a fixed-rate summary.
 
 connections-5m holds five million keep-alive connections and paces requests
-across them, connections-1m-tls a million over TLS 1.3. gcannon does the load
-itself (gcannon >= 0.8.2: --rate, --addr-span, --connect-limit, --settle,
---warmup-max) in one process: ~3.3 KiB a connection, against the ~303 KiB that
-sank the first million-connection attempt with zrk 2.3.0. (connections-1m
-runs a million on zrk 3.0.2, ~41 KiB a connection, through
-scripts/zrk_fanout.py.) What this wrapper adds is what gcannon cannot know
-about the server or the host:
+across them. connections-1m and connections-1m-tls grow theirs a step at a time
+instead, up to a million (gcannon >= 0.12.0: --ramp-p99 with --rate), until a
+step's connections fail or its p99 goes over the threshold; the summary is then
+the last step that passed, and says how many connections it held. gcannon does
+the load itself in one process, ~3.3 KiB a connection. What this wrapper adds is
+what gcannon cannot know about the server or the host:
 
   - a listener on every address. The fleet is spread over 127.0.0.1-.160
     (.32 for the million over TLS; one source address holds ~64.5K
@@ -26,7 +25,10 @@ about the server or the host:
     "gcannon: warmup done" when its window opens and "gcannon: measurement
     done" when it closes, while every connection is still up; the server
     cgroup's usage_usec is read at each, so neither the connects nor the
-    million closes afterwards are in the figure.
+    million closes afterwards are in the figure. A step ramp marks every
+    step's window ("gcannon: step N window open, n connections" / "... closed");
+    usage_usec is read at both edges of each, and memory.current as each
+    closes, and the figures of the last step that passed are reported.
 
 stdout is one JSON object in the shape scripts/lib/tools/gcannon.sh's
 held-connection parser reads (rps, latency, status classes, rate_ratio, the
@@ -44,6 +46,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import resource
 import socket
 import subprocess
@@ -65,6 +68,10 @@ CLOSES_ITSELF = (0, 8, 3)
 # server past its handshake timeout, which closed them mid-handshake: a fleet
 # that never finished connecting.
 MIN_VERSION_TLS = (0, 8, 4)
+# The step ramp (--ramp-p99) with --rate; a step fails when the server closes
+# connections; each step's window marked on stderr (gcannon#36, 0.11.0); and
+# --ramp-tries, with ramp.best naming the window the results describe (0.12.0).
+MIN_VERSION_RAMP = (0, 12, 0)
 
 
 def log(msg: str) -> None:
@@ -103,6 +110,27 @@ def _cgroup_mem_kib(cpu_stat: str | None) -> int:
             return int(f.read().strip()) // 1024
     except (OSError, ValueError):
         return 0
+
+
+def _cgroup_usage_kib(cpu_stat: str | None) -> int | None:
+    """The server cgroup's memory the way `docker stats` reports it - memory.current
+    less the inactive file cache (memory.stat) - so a ramp step's figure reads like
+    every other profile's sampled peak. None when it cannot be read."""
+    if not cpu_stat:
+        return None
+    d = os.path.dirname(cpu_stat)
+    try:
+        with open(os.path.join(d, "memory.current")) as f:
+            current = int(f.read().strip())
+        inactive = 0
+        with open(os.path.join(d, "memory.stat")) as f:
+            for line in f:
+                if line.startswith("inactive_file "):
+                    inactive = int(line.split()[1])
+                    break
+        return max(current - inactive, 0) // 1024
+    except (OSError, ValueError, IndexError):
+        return None
 
 
 def _cpu_usec(path: str | None) -> int | None:
@@ -185,10 +213,12 @@ def _error(args, msg: str) -> dict:
 def run(args, prefix: list[str], gargs: list[str]) -> dict:
     ver = _version(prefix)
     tls = bool(gargs) and gargs[0].startswith("https://")
-    need = MIN_VERSION_TLS if tls else MIN_VERSION
+    ramp = "--ramp-p99" in gargs
+    need = MIN_VERSION_RAMP if ramp else MIN_VERSION_TLS if tls else MIN_VERSION
     if ver is None or ver < need:
         # prefix[-1] is the image or the binary: which gcannon was asked
-        why = ("--connect-limit held through the TLS handshake" if tls else
+        why = ("the step ramp with --rate and --ramp-tries" if ramp else
+               "--connect-limit held through the TLS handshake" if tls else
                "--settle, and --rate with every thread spread over the whole interval")
         return _error(args, "%s needs gcannon >= %s (%s); %s %s"
                       % (args.profile, ".".join(map(str, need)), why, prefix[-1],
@@ -234,6 +264,7 @@ def run(args, prefix: list[str], gargs: list[str]) -> dict:
             return _error(args, err)
 
     cpu = {}
+    steps = {}   # a step ramp's window number -> the server's figures at its edges
     proc = subprocess.Popen(prefix + gargs, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             stdin=subprocess.DEVNULL, text=True)
 
@@ -245,6 +276,15 @@ def run(args, prefix: list[str], gargs: list[str]) -> dict:
                 cpu["start"] = _cpu_usec(args.cpu_stat)
             elif line.startswith("gcannon: measurement done"):
                 cpu["end"] = _cpu_usec(args.cpu_stat)
+            elif line.startswith("gcannon: step "):
+                m = STEP_EDGE.match(line)
+                if m:
+                    st = steps.setdefault(int(m.group(1)), {})
+                    if m.group(2) == "open":
+                        st["cpu_open"] = _cpu_usec(args.cpu_stat)
+                    else:
+                        st["cpu_close"] = _cpu_usec(args.cpu_stat)
+                        st["mem_kib"] = _cgroup_usage_kib(args.cpu_stat)
         sys.stderr.flush()
 
     t = threading.Thread(target=watch_stderr, daemon=True)
@@ -262,6 +302,9 @@ def run(args, prefix: list[str], gargs: list[str]) -> dict:
     except ValueError:
         return _error(args, f"gcannon exited {proc.returncode} without a JSON summary: "
                       f"{out.strip()[:300] or '<no output>'}")
+
+    if ramp:
+        return _ramp_summary(args, g, steps)
 
     el = g.get("elapsed_sec") or 0
     st = g.get("status") or {}
@@ -288,6 +331,59 @@ def run(args, prefix: list[str], gargs: list[str]) -> dict:
         "errors": g.get("errors") or {},
         "reconnects": g.get("reconnects") or 0,
         "server_cpu_usec": cpu_win,
+        "gcannon": g,
+    }
+
+
+STEP_EDGE = re.compile(r"^gcannon: step (\d+) window (open|closed)")
+
+
+def _ramp_summary(args, g: dict, edges: dict) -> dict:
+    """The window gcannon reports for a step ramp - the best (lowest p99) of the last
+    step that passed, ramp.best - in the shape of the fixed-rate summary, plus how many
+    connections it held and why the ramp stopped.
+
+    gcannon's own results describe that window (latency, status classes); its rate and
+    the server's CPU and memory come from the same window's edges. The offered rate is
+    the step's: --rate is the rate at -c, one request per connection every c/rate."""
+    ramp = g.get("ramp") or {}
+    windows = ramp.get("steps") or []
+    i = ramp.get("best", -1)
+    reached = int(ramp.get("max_connections") or 0)
+    stopped = ramp.get("stopped") or "unknown"
+    log(f"held {reached} of {args.conns} connections; the ramp stopped: {stopped}")
+    if not isinstance(i, int) or not 0 <= i < len(windows) or not windows[i].get("pass"):
+        out = _error(args, f"no step of the ramp passed (stopped: {stopped})")
+        out.update(connections_reached=0, ramp_stopped=stopped, ramp_steps=len(windows))
+        return out
+    w = windows[i]
+    edge = edges.get(i + 1, {})   # gcannon numbers the windows from 1
+    cpu_win = (edge["cpu_close"] - edge["cpu_open"]) \
+        if edge.get("cpu_open") is not None and edge.get("cpu_close") is not None \
+        and edge["cpu_close"] >= edge["cpu_open"] else None
+    offered = args.rate * w.get("connections", reached) / args.conns if args.conns else 0
+    rps = w.get("rps") or 0
+    lat = g.get("latency_us") or {}
+    st = g.get("status") or {}
+    return {
+        "connections": args.conns,
+        "connections_reached": reached,
+        "ramp_stopped": stopped,
+        "ramp_steps": len(windows),
+        "connections_open": w.get("active"),
+        "target_rate": round(offered),
+        "rps": round(rps, 2),
+        "rate_ratio": round(rps / offered, 4) if offered else 0,
+        "duration_s": w.get("elapsed_sec") or 0,
+        "bytes_per_sec": g.get("bandwidth_bps") or 0,
+        "max_schedule_lag_us": (g.get("rate") or {}).get("max_lag_us") or 0,
+        "latency_us": {"mean": lat.get("avg"), "p50": lat.get("p50"), "p90": lat.get("p90"),
+                       "p99": lat.get("p99"), "p99_9": lat.get("p999")},
+        "status_codes": {k: st.get(k) or 0 for k in ("2xx", "3xx", "4xx", "5xx")},
+        "errors": g.get("errors") or {},
+        "reconnects": g.get("reconnects") or 0,
+        "server_cpu_usec": cpu_win,
+        "server_mem_kib": edge.get("mem_kib"),
         "gcannon": g,
     }
 

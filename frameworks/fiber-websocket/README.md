@@ -1,7 +1,7 @@
 # fiber-websocket
 
 The WebSocket half of the `fiber` entry: Fiber 3 with
-[gofiber/contrib](https://github.com/gofiber/contrib) `websocket` v1.2.5, which wraps
+[gofiber/contrib](https://github.com/gofiber/contrib) `websocket` v1.3.2, which wraps
 `fasthttp/websocket`.
 
 It carries `display_name: fiber`, so its results merge into the same leaderboard row as

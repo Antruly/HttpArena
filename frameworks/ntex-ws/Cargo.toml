@@ -11,5 +11,5 @@ ntex = { version = "4.12", default-features = false, features = ["ws"] }
 [profile.release]
 opt-level = 3
 codegen-units = 1
-lto = "thin"
+lto = "fat"
 panic = "abort"

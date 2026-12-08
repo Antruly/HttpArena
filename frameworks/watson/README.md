@@ -19,6 +19,10 @@ HTTP/1.1 cleartext on `:8080`, the same routes over TLS on `:8081`, plus the asy
 
 - `/json` is serialized from the parsed model on **every** request and compressed only when the
   client asked for it, at brotli quality 1. Nothing is answered from a precomputed body.
+- `/spec` and `/spec/headers` (GET, HEAD, OPTIONS, POST) are the
+  [compliance route](https://http-arena.com/docs/test-profiles/compliance/) for the h1 suite, as
+  static routes like the others. A chunked request body is read through `ReadChunk()`, which is
+  how Watson hands one out; `DataAsBytes` covers the rest.
 - `/delay/{ms}` uses `Task.Delay`, which registers a timer and yields rather than holding a thread,
   so waits in flight are bounded by memory.
 - The project is named `watsonarena` rather than `watson`: a project named for the package it

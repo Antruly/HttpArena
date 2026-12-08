@@ -38,11 +38,11 @@ The driver itself is mostly orchestration - the real work lives in the composabl
    - `systemctl restart docker` - guarantees every subsequent container starts from a fresh daemon state.
    - `echo 3 > /proc/sys/vm/drop_caches`.
 5. **Postgres sidecar** - started if the framework subscribes to any of `async-db`, `fortunes`, `gateway-64`, `gateway-h3`, `production-stack`. Uses `postgres:18` (Debian, glibc), tmpfs-backed, seeded from `data/pgdb-seed.sql`, `max_connections=256`, host network.
-6. **Profile loop** - for each subscribed profile × each connection count:
+6. **Profile loop** - for each subscribed profile × each connection count, after a `COOLDOWN_TEST` (30 s) CPU cool-down:
    - Starts the framework container (or `docker compose up` for gateway profiles).
    - Waits up to `READY_TIMEOUT` seconds (default 30) for the right endpoint to respond. With `FAIL_FAST=true`, a framework that does not come up skips its remaining profiles.
    - Builds the tool-specific argument vector.
-   - Runs `$RUNS` measurement iterations (default 3), keeps the best by rps (by score on the fixed-rate profiles).
+   - Runs `$RUNS` measurement iterations (default 3) with a `COOLDOWN_RUN` (15 s) CPU cool-down between them, keeps the best by rps (by score on the fixed-rate profiles).
    - Each iteration: starts `docker stats` polling, runs the load generator under a timeout, stops polling, parses output.
    - Raw load-generator output from every run is written to `site/static/logs/<profile>/<conns>/<framework>.<tool>.run<N>.txt` - useful when a parser misbehaves.
 7. **Save** (`--save` only) - writes `results/<profile>/<conns>/<framework>.json` + framework `docker logs` to `site/static/logs/<profile>/<conns>/<framework>.log`. With a host profile: `results-hosts/<name>/<profile>/<conns>/<framework>.json` and `results-hosts/<name>/_logs/`.
@@ -67,6 +67,8 @@ Set via `VAR=value ./scripts/benchmark.sh ...` or `export VAR=value`.
 |---|---|---|
 | `DURATION` | `5s` | `-d`/`-D` value passed to each load generator. |
 | `RUNS` | `3` | Measurement iterations per (profile, conns). Best result wins. |
+| `COOLDOWN_TEST` | `30` | Seconds of CPU cool-down before each (profile, conns). `0` skips it. |
+| `COOLDOWN_RUN` | `15` | Seconds of CPU cool-down between the runs of a (profile, conns). `0` skips it. |
 | `THREADS` | `64` | Load-generator threads for gcannon, wrk, zrk, and the default path. |
 | `ASYNC_THREADS` | `64` | gcannon threads for the `async` profile only. |
 | `H2THREADS` | `64` | h2load worker threads (h2, h2c gRPC). |
@@ -142,8 +144,8 @@ pipeline | req_per_conn | cpu_limit | connections | endpoint
 | `latency-1m` | 1 | ∞ | `0-31,64-95` | 1024 | zrk | `/baseline11` paced at 1M req/s, 20s runs |
 | `latency-10k` | 1 | ∞ | `0-31,64-95` | 1024 | zrk | `/baseline11` paced at 10K req/s, 20s runs |
 | `connections-5m` | 1 | ∞ | `0-31,64-95` | 5000000 | gcannon `--rate` (≥ 0.8.2) | `/baseline11` paced at 1.25M req/s over 5M held connections on 127.0.0.1-.160, 20s window |
-| `connections-1m-tls` | 1 | ∞ | `0-31,64-95` | 1000000 | gcannon `--rate` (≥ 0.8.4) | `/baseline11` over TLS 1.3 on `H1TLS_PORT`, paced at 250K req/s over 1M held connections on 127.0.0.1-.32 |
-| `connections-1m` | 1 | ∞ | `0-31,64-95` | 1000000 | zrk 3.0.2, one per address | `/baseline11` paced at 250K req/s over 1M held connections on 127.0.0.1-.32 |
+| `connections-1m-tls` | 1 | ∞ | `0-31,64-95` | 1000000 | gcannon step ramp (≥ 0.12.0) | `/baseline11` over TLS 1.3 on `H1TLS_PORT`: from 1,024 connections, 100K more a step, to 1M on 127.0.0.1-.32, one request per connection every 4s; stops at the first step it cannot hold or whose p99 goes over 1 s |
+| `connections-1m` | 1 | ∞ | `0-31,64-95` | 1000000 | gcannon step ramp (≥ 0.12.0) | `/baseline11`: from 1,024 connections, 100K more a step, to 1M on 127.0.0.1-.32, one request per connection every 4s; stops at the first step it cannot hold or whose p99 goes over 1 s |
 | `json-comp` | 1 | ∞ | `0-31,64-95` | 4096, 16384 | gcannon | `/json/{count}` + `Accept-Encoding: gzip, br` |
 | `json-tls` | 1 | ∞ | `0-31,64-95` | 4096 | wrk | `/json/{count}` over TLS on `H1TLS_PORT` |
 | `8gbit` | 1 | ∞ | `0-31,64-95` | 512 | zrk | `POST /echo` on TLS `:8081` - 10 KB echoed, paced at 50k req/s |

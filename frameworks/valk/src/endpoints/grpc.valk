@@ -1,0 +1,32 @@
+use grpc
+use proto
+
+class BenchmarkServiceImpl is proto.BenchmarkServiceService {
+    + fn get_sum(ctx: grpc.CallContext, req: proto.SumRequest) proto.SumReply !grpc.GrpcError {
+        return proto.SumReply { result: req.a + req.b }
+    }
+
+    + fn stream_sum(ctx: grpc.CallContext, req: proto.StreamRequest, stream: grpc.TypedServerStream[proto.StreamRequest, proto.SumReply]) void !grpc.GrpcError {
+        throw grpc.err(.unimplemented, "StreamSum not implemented")
+    }
+
+    + fn collect_sum(stream: grpc.TypedServerStream[proto.SumRequest, proto.SumReply]) proto.SumReply !grpc.GrpcError {
+        throw grpc.err(.unimplemented, "CollectSum not implemented")
+    }
+
+    + fn echo_sum(stream: grpc.TypedServerStream[proto.SumRequest, proto.SumReply]) void !grpc.GrpcError {
+        throw grpc.err(.unimplemented, "EchoSum not implemented")
+    }
+}
+
+global grpc_server: grpc.GrpcServer (create_grpc_server())
+
+fn create_grpc_server() grpc.GrpcServer {
+    let srv = grpc.GrpcServer.new()
+    proto.register_BenchmarkService_service(srv, BenchmarkServiceImpl {})
+    return srv
+}
+
++ fn grpc_get_sum(ctx: &RouteCtx) {
+    grpc_server.handle_http_direct(ctx.req, ctx.res)
+}

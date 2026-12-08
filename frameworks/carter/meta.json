@@ -13,6 +13,7 @@
   "description": "Carter 10 on ASP.NET Core and Kestrel, default configuration. Routes declared in a Carter module and mapped onto the endpoint router, JSON through System.Text.Json, gzip and brotli through ResponseCompression at level 1, json-tls on 8081.",
   "repo": "https://github.com/CarterCommunity/Carter",
   "enabled": true,
+  "spec": ["h1"],
   "tests": [
     "baseline",
     "async",

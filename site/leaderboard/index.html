@@ -22,6 +22,7 @@
       <a class="tn" data-sec="compare" href="/compare/" data-tip="Put any two entries side by side on the bench."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13"/><path d="m14 5 3 3-3 3"/><path d="M20 16H7"/><path d="m10 13-3 3 3 3"/></svg><span>Compare</span></a>
       <a class="tn" data-sec="docs" href="/docs/" data-tip="The Knowledge Base: how the benchmark is run, scored and extended."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>Knowledge Base</span></a>
       <a class="tn" data-sec="timeline" href="https://timeline.http-arena.com/" data-tip="The Timeline: every result over time, a framework's history on any test against the field."><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Timeline</span></a>
+      <a class="tn" data-sec="queue" href="https://http-arena-queue.genhttp.run/" data-tip="The benchmark queue: what is on the bench host now, what runs next, and when each pull request's run should start."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"/><path d="m17 15 3 3-3 3"/></svg><span>Queue</span></a>
     <!--/chrome:nav--></nav>
     <!--chrome:search--><div class="nav-search" id="nav">
       <div class="ns-box">
@@ -2043,7 +2044,7 @@ document.addEventListener('DOMContentLoaded', function lbBoot(){
     setupTopScroll(); setupFloatHead();
   }
 
-  function val(r,k){ if(k==='rps')return r.rps||0; if(k==='held')return r.connections_open!=null?+r.connections_open:0; if(k==='bw')return bw(r.bandwidth); if(k==='bwreq'){var b=bw(r.bandwidth),q=r.rps||0;return q>0?b/q:0;} if(k==='inbw')return bw(r.input_bw); if(k==='avg')return lat(r.avg_latency); if(k==='p99')return lat(r.p99_latency); if(k==='p50')return lat(r.p50_latency); if(k==='l1mscore')return latScore(state.profile,r.fw); if(k==='p999')return lat(r.p99_9_latency); if(k==='cpureq')return (r.cpu_per_req_us!=null)?+r.cpu_per_req_us:Infinity; if(k==='cputot'){var t=cpuTotPct(r); return t==null?Infinity:t;} if(k==='cpu')return cpu(r.cpu); if(k==='mem')return mem(r.memory); if(k==='fw')return (r.fw||'').toLowerCase(); return 0; }
+  function val(r,k){ if(k==='rps')return r.rps||0; if(k==='held')return heldOf(r); if(k==='bw')return bw(r.bandwidth); if(k==='bwreq'){var b=bw(r.bandwidth),q=r.rps||0;return q>0?b/q:0;} if(k==='inbw')return bw(r.input_bw); if(k==='avg')return lat(r.avg_latency); if(k==='p99')return lat(r.p99_latency); if(k==='p50')return lat(r.p50_latency); if(k==='l1mscore')return latScore(state.profile,r.fw); if(k==='p999')return lat(r.p99_9_latency); if(k==='cpureq')return (r.cpu_per_req_us!=null)?+r.cpu_per_req_us:Infinity; if(k==='cputot'){var t=cpuTotPct(r); return t==null?Infinity:t;} if(k==='cpu')return cpu(r.cpu); if(k==='mem')return mem(r.memory); if(k==='fw')return (r.fw||'').toLowerCase(); return 0; }
   function fmtBytes(n){ if(n>=1048576)return (n/1048576).toFixed(2)+' MB'; if(n>=1024)return (n/1024).toFixed(1)+' KB'; return Math.round(n)+' B'; }
   // Explorer columns - profile-specific (json-comp adds BW/req, upload adds In BW);
   // low-priority columns drop out below width breakpoints so the grid never overflows.
@@ -2072,6 +2073,14 @@ document.addEventListener('DOMContentLoaded', function lbBoot(){
   // ratios, p50 and p99 on the three-decade scale. Mirrors HELD in scripts/latency_score.py.
   var LAT_HELD={'connections-1m':1, 'connections-1m-tls':1, 'connections-5m':1};
   var HELD_W_CPU=0.25, HELD_W_MEM=0.25, HELD_W_P50=0.25, HELD_W_P99=0.25;
+  // The step ramps among them (CON-1M, CON-1M-TLS) and their ceilings: the row is the
+  // last step that passed, and the score is the held one at that step times the share
+  // of the ceiling it held - memory per connection, the rate factor against what that
+  // step offered, the bests from the rows that held the whole ceiling. Mirrors RAMPED
+  // in scripts/latency_score.py.
+  var LAT_RAMP={'connections-1m':1000000, 'connections-1m-tls':1000000};
+  // Connections a row held: a ramp's connections_reached, else a fixed fleet's open ones.
+  function heldOf(r){ var v=r.connections_reached!=null?+r.connections_reached:(r.connections_open!=null?+r.connections_open:0); return v>0?v:0; }
   var _latScores={};
   function isLatProfile(pid){ return Object.prototype.hasOwnProperty.call(LAT_FULL,pid); }
   function clamp01(v){ return v<0?0:v>1?1:v; }
@@ -2094,6 +2103,28 @@ document.addEventListener('DOMContentLoaded', function lbBoot(){
   }
   function latBuild(pid, rows){
     var out={}; _latScores[pid]=out;
+    if(LAT_RAMP[pid]){
+      var ceil=LAT_RAMP[pid], rfull=LAT_FULL[pid]||1;
+      var whole=rows.filter(function(r){ return heldOf(r)/ceil>=0.999; });
+      var base=whole.length?whole:rows;
+      var rc=Infinity,rm=Infinity,r5=Infinity,r9=Infinity;
+      base.forEach(function(r){
+        var c=+r.cpu_per_req_us, h=heldOf(r), m=h>0?mem(r.memory)/h:0, p5=lat(r.p50_latency), p9=lat(r.p99_latency);
+        if(c>0) rc=Math.min(rc,c);
+        if(m>0) rm=Math.min(rm,m);
+        if(p5>0&&isFinite(p5)) r5=Math.min(r5,p5);
+        if(p9>0&&isFinite(p9)) r9=Math.min(r9,p9);
+      });
+      rows.forEach(function(r){
+        var h=heldOf(r), reach=clamp01(h/ceil);
+        var rf=reach>0?clamp01((r.rps||0)/(rfull*reach)):0;
+        out[r.fw]=100*reach*rf*(HELD_W_CPU*latLinear(+r.cpu_per_req_us,rc)
+                               +HELD_W_MEM*latLinear(h>0?mem(r.memory)/h:0,rm)
+                               +HELD_W_P50*latDecade(lat(r.p50_latency),r5,LAT_DEC)
+                               +HELD_W_P99*latDecade(lat(r.p99_latency),r9,LAT_DEC));
+      });
+      return;
+    }
     if(LAT_HELD[pid]){
       var hc=Infinity,hm=Infinity,h5=Infinity,h9=Infinity, hfull=LAT_FULL[pid]||1;
       rows.forEach(function(r){
@@ -2152,12 +2183,19 @@ document.addEventListener('DOMContentLoaded', function lbBoot(){
     // queueing signal this view has to show. Dropping the other two buys the
     // name back ~200px and loses no information.
     if(LAT_HELD[state.profile]){
-      c.push({k:'l1mscore', label:'Score', num:true, w:'92px', min:0, tip:'0-100. rateFactor \u00d7 (0.25\u00d7CPU per request + 0.25\u00d7memory + 0.25\u00d7p50 + 0.25\u00d7p99), each measured against the best in the field. rateFactor is 1 at 95% of the offered rate and falls proportionally below it. Higher is better.'});
+      var ramped=!!LAT_RAMP[state.profile];
+      c.push({k:'l1mscore', label:'Score', num:true, w:'92px', min:0, tip:ramped
+        ? '0-100. held/1,000,000 \u00d7 rateFactor \u00d7 (0.25\u00d7CPU per request + 0.25\u00d7memory per connection + 0.25\u00d7p50 + 0.25\u00d7p99), at the last step of the ramp the server held, each against the best of the entries that held the whole million. rateFactor is 1 at 95% of the rate that step offered. Higher is better.'
+        : '0-100. rateFactor \u00d7 (0.25\u00d7CPU per request + 0.25\u00d7memory + 0.25\u00d7p50 + 0.25\u00d7p99), each measured against the best in the field. rateFactor is 1 at 95% of the offered rate and falls proportionally below it. Higher is better.'});
       c.push({k:'rps', label:'Requests / sec', num:true, w:'minmax(150px,1fr)', min:0, tip:TIP.rps});
       // How much of the fleet was actually held: the rate cannot say it alone, since a connection that never opened sends nothing.
-      c.push({k:'held', label:'Held', num:true, w:'104px', min:0, tip:'Connections still open at the end of the measured window: 1,000,000 is the whole fleet on CON-1M and CON-1M-TLS, 5,000,000 on CON-5M.'});
+      c.push({k:'held', label:'Held', num:true, w:'104px', min:0, tip:ramped
+        ? 'Connections held: the last step of the ramp (from 1,024, 100K more a step, to 1,000,000) whose connections all stayed up and answered within a 1 s p99, in up to three windows. The score is multiplied by it.'
+        : 'Connections still open at the end of the measured window: 5,000,000 is the whole fleet on CON-5M.'});
       c.push({k:'cpureq', label:'CPU / req', num:true, w:'110px', min:0, tip:'CPU microseconds the server spent per request, read exactly out of its cgroup rather than sampled. A quarter of the score - lower is better.'});
-      c.push({k:'mem', label:'Mem', num:true, w:'92px', min:0, tip:'The server container\u2019s peak memory while it held the fleet. A quarter of the score - lower is better.'});
+      c.push({k:'mem', label:'Mem', num:true, w:'92px', min:0, tip:ramped
+        ? 'The server container\u2019s memory at the last step it held. Scored per connection held, a quarter of the score - lower is better.'
+        : 'The server container\u2019s peak memory while it held the fleet. A quarter of the score - lower is better.'});
       c.push({k:'p50', label:'p50', num:true, w:'92px', min:0, tip:'Median latency, coordinated-omission corrected. A quarter of the score, on a three-decade scale against the best.'});
       c.push({k:'p99', label:'p99', num:true, w:'92px', min:0, tip:'99th-percentile latency, coordinated-omission corrected. A quarter of the score, on a three-decade scale against the best.'});
       c.push({k:'cputot', label:'CPU used', num:true, w:'100px', min:640, tip:'The same CPU cost read as a share of the 64 logical CPUs the profile pins: CPU-per-request \u00d7 the rate delivered. 100% would mean the entry saturated everything it was given.'});
@@ -2194,7 +2232,7 @@ document.addEventListener('DOMContentLoaded', function lbBoot(){
     if(k==='p999') return '<div class="c num sub">'+esc(r.p99_9_latency||'-')+'</div>';
     if(k==='cpureq') return '<div class="c num sub">'+(r.cpu_per_req_us!=null?esc((+r.cpu_per_req_us).toFixed(2))+' \u00b5s':'-')+'</div>';
     if(k==='cputot'){ var t=cpuTotPct(r,state.profile); return '<div class="c num sub">'+(t==null?'-':esc(t.toFixed(1))+'%')+'</div>'; }
-    if(k==='held') return '<div class="c num sub">'+(r.connections_open!=null?fmt(+r.connections_open):'-')+'</div>';
+    if(k==='held') return '<div class="c num sub">'+(heldOf(r)>0?fmt(heldOf(r)):'-')+'</div>';
     if(k==='avg') return '<div class="c num sub">'+esc(r.avg_latency||'-')+'</div>';
     if(k==='p99') return '<div class="c num sub">'+esc(r.p99_latency||'-')+'</div>';
     if(k==='p50') return '<div class="c num sub">'+esc(r.p50_latency||'-')+'</div>';

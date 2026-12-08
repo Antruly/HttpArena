@@ -1,8 +1,8 @@
 FROM ubuntu:24.04 AS build
 
-ARG VALK_VERSION=0.10.0
-ARG VALK_SHA256_X64=160ab7fe9439ae207f5f611760d298147c392d86020511f44ec88adf9999df35
-ARG VALK_SHA256_ARM64=7a4bc0aeb00566ab649688ff30367951ea9816ab0c00107ea0f4aa83d9ed7a47
+ARG VALK_VERSION=0.10.7
+ARG VALK_SHA256_X64=78b824fc17460aff522a624cb207a40e1910e82306aba635536ae1d92086b6ce
+ARG VALK_SHA256_ARM64=fc42b6748cc679489f80d2767de03203b2a48f8d04f037c1760410a23e4ef6d2
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl gcc libc6-dev \
@@ -28,20 +28,20 @@ COPY valk.json ./
 COPY src ./src
 RUN set -eux; \
     for spec in \
-        "valk-grpc 0.1.3" \
-        "valk-postgres 0.9.2" \
+        "valk-grpc 0.1.4" \
+        "valk-postgres 0.10.2" \
         "valk-protobuf 0.2.1" \
         "valk-sql 0.5.0"; do \
         set -- $spec; repo="$1"; ver="$2"; \
-        mkdir -p "vendor/github-ctxcode-${repo}/${ver}"; \
-        curl -fsSL "https://github.com/ctxcode/${repo}/archive/refs/tags/${ver}.tar.gz" \
-            | tar -xz --strip-components=1 -C "vendor/github-ctxcode-${repo}/${ver}"; \
+        mkdir -p "vendor/github-0xlorenz-${repo}/${ver}"; \
+        curl -fsSL "https://github.com/0xlorenz/${repo}/archive/refs/tags/${ver}.tar.gz" \
+            | tar -xz --strip-components=1 -C "vendor/github-0xlorenz-${repo}/${ver}"; \
     done; \
-    mkdir -p vendor/github-ctxcode-valk-postgres/0.9.2/vendor; \
-    ln -s /app/vendor/github-ctxcode-valk-sql vendor/github-ctxcode-valk-postgres/0.9.2/vendor/github-ctxcode-valk-sql
+    mkdir -p vendor/github-0xlorenz-valk-postgres/0.10.2/vendor; \
+    ln -s /app/vendor/github-0xlorenz-valk-sql vendor/github-0xlorenz-valk-postgres/0.10.2/vendor/github-0xlorenz-valk-sql
 RUN valk build src -o /server --release --static
 
 FROM ubuntu:24.04
 COPY --from=build /server /server
-EXPOSE 8080 8081 8082 8443
+EXPOSE 8080 8081 8082 8443 9000
 CMD ["/server"]

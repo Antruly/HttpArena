@@ -1,0 +1,5 @@
+{
+  "framework": "valk",
+  "tls": "pass",
+  "check": "none"
+}

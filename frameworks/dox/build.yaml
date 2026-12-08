@@ -1,0 +1,9 @@
+# The container (DI, routers, providers, @Serialize() writers) and the
+# @Serialize() code and the DTO list are generated. No OpenAPI or jobs here.
+targets:
+  $default:
+    builders:
+      dox_builder:openapi:
+        enabled: false
+      dox_builder:jobs:
+        enabled: false

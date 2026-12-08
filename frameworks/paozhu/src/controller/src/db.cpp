@@ -1,57 +1,74 @@
 #include "httppeer.h"
 #include "orm_query.h"
 #include "func.h"
+#include "arena_json.h"
+#include "json_reflect_headers.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
+#include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace
 {
-    // paozhu's Postgres driver hands every column back as text. Supplying a
-    // `set_val` row type is enough for orm::db_conn::async_query() — no
-    // generated ORM model is needed (mini_project.sh empties orm/ + models/).
-    struct item_row
-    {
-        std::string id, name, category, price, quantity, active, tags, rating_score, rating_count;
+    const std::string PG_DB_TAG = "pg";
 
-        void set_val(const std::string &col, const unsigned char *data, std::size_t len, unsigned char)
-        {
-            std::string value(reinterpret_cast<const char *>(data), len);
-            if (col == "id")                 { id = std::move(value); }
-            else if (col == "name")         { name = std::move(value); }
-            else if (col == "category")     { category = std::move(value); }
-            else if (col == "price")        { price = std::move(value); }
-            else if (col == "quantity")     { quantity = std::move(value); }
-            else if (col == "active")       { active = std::move(value); }
-            else if (col == "tags")         { tags = std::move(value); }
-            else if (col == "rating_score") { rating_score = std::move(value); }
-            else if (col == "rating_count") { rating_count = std::move(value); }
-        }
+    // SQL 是固定文本：提到文件级静态，避免每请求构造超 SSO 的 std::string（堆分配）。
+    // prepared 缓存按 SQL 文本哈希，静态串内容不变，缓存键同样稳定。
+    const std::string SQL_ITEMS_BY_PRICE =
+        "SELECT id,name,category,price,quantity,active,tags,rating_score,rating_count "
+        "FROM items WHERE price BETWEEN $1 AND $2 LIMIT $3";
+    const std::string SQL_FORTUNES = "SELECT id,message FROM fortune";
+
+    // 只缓存线程私有的 tag 解析结果；不缓存 db_conn，也不缓存其中的查询连接。
+    // 每个协程帧仍创建独立的 db_conn，per_ioc_thread_num=2 时不存在共享请求状态。
+    struct pg_db_binding
+    {
+        std::string dbtag;
+        std::shared_ptr<orm::orm_conn_pool> conn_obj;
+        orm::DB_TYPE db_type = orm::DB_TYPE::POSTGRESQL;
+        bool ready = false;
     };
 
-    struct fortune_row
+    void bind_cached_pg(orm::db_conn &link)
+    {
+        thread_local pg_db_binding binding;
+        if (binding.ready)
+        {
+            link.dbtag   = binding.dbtag;
+            link.conn_obj = binding.conn_obj;
+            link.db_type  = binding.db_type;
+            return;
+        }
+
+        link.select_db(PG_DB_TAG);
+        if (link.conn_obj && link.db_type == orm::DB_TYPE::POSTGRESQL)
+        {
+            binding.dbtag    = link.dbtag;
+            binding.conn_obj = link.conn_obj;
+            binding.db_type  = link.db_type;
+            binding.ready    = true;
+        }
+    }
+
+    std::unique_ptr<orm::db_conn> make_pg_conn()
+    {
+        auto link = std::make_unique<orm::db_conn>();
+        bind_cached_pg(*link);
+        return link;
+    }
+
+    // 行视图：message 指向结果集缓冲区，排序和渲染期间不拷贝。
+    struct fortune_view
     {
         long long id = 0;
-        std::string message;
-
-        void set_val(const std::string &col, const unsigned char *data, std::size_t len, unsigned char)
-        {
-            std::string value(reinterpret_cast<const char *>(data), len);
-            if (col == "id")
-            {
-                long long parsed = 0;
-                std::from_chars(value.data(), value.data() + value.size(), parsed);
-                id = parsed;
-            }
-            else if (col == "message")
-            {
-                message = std::move(value);
-            }
-        }
+        std::string_view message;
     };
 
     void respond_db_error(const std::shared_ptr<http::httppeer> &peer, std::string_view message)
@@ -61,138 +78,134 @@ namespace
         peer->output = std::string(message);
     }
 
-    // Both DB routes query through orm::db_conn("pg")->async_query() inline.
-    // The process-wide ceiling under Postgres' max_connections is the ORM
-    // select pool itself: entrypoint.sh renders its maxpool to
-    // DATABASE_MAX_CONN - 24, and async_get_pg_select_conn() parks (woken on
-    // connection return) once that quota is full, so no separate gate is needed.
-    // pg_async_query_vec_impl() catches driver exceptions into error_msg and
-    // returns 0 rows, so a legitimate empty result is not an error;
-    // iserror / error_msg are the failure signal (503 via respond_db_error).
-
-    long long to_int(std::string_view value, long long fallback = 0)
+    void append_int(std::string &out, std::int64_t value)
     {
-        long long parsed = 0;
-        auto result = std::from_chars(value.data(), value.data() + value.size(), parsed);
-        return result.ec == std::errc{} ? parsed : fallback;
+        char buffer[32];
+        const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+        out.append(buffer, static_cast<std::size_t>(result.ptr - buffer));
     }
 
-    std::string integer_or_zero(const std::string &value)
+    // One row of SQL_ITEMS_BY_PRICE as paozhu's driver decodes it
+    // (pg_wire_result::decode_row): integers and booleans as int64, text and
+    // jsonb as their text. The tags jsonb is parsed with paozhu's obj_val.
+    bool to_item(const std::vector<orm::col_value_variant> &row, http::arena_db_item_t &item)
     {
-        return std::to_string(to_int(value));
-    }
-
-    bool is_true(const std::string &value)
-    {
-        return value == "t" || value == "T" || value == "true" ||
-               value == "TRUE" || value == "1";
-    }
-
-    void append_json_string(std::string &out, std::string_view value)
-    {
-        static const char *hex = "0123456789abcdef";
-        out.push_back('"');
-        for (unsigned char ch : value)
+        if (row.size() != 9)
         {
-            switch (ch)
-            {
-                case '"':  out += "\\\""; break;
-                case '\\': out += "\\\\"; break;
-                case '\b': out += "\\b"; break;
-                case '\f': out += "\\f"; break;
-                case '\n': out += "\\n"; break;
-                case '\r': out += "\\r"; break;
-                case '\t': out += "\\t"; break;
-                default:
-                    if (ch < 0x20)
-                    {
-                        out += "\\u00";
-                        out.push_back(hex[ch >> 4]);
-                        out.push_back(hex[ch & 0x0F]);
-                    }
-                    else
-                    {
-                        out.push_back(static_cast<char>(ch));
-                    }
-            }
+            return false;
         }
-        out.push_back('"');
-    }
-
-    std::string render_items(const std::vector<item_row> &rows)
-    {
-        std::string out;
-        out.reserve(rows.size() * 256 + 64);
-        out += "{\"items\":[";
-        for (std::size_t i = 0; i < rows.size(); ++i)
+        const auto *id           = std::get_if<std::int64_t>(&row[0]);
+        const auto *name         = std::get_if<std::string_view>(&row[1]);
+        const auto *category     = std::get_if<std::string_view>(&row[2]);
+        const auto *price        = std::get_if<std::int64_t>(&row[3]);
+        const auto *quantity     = std::get_if<std::int64_t>(&row[4]);
+        const auto *active       = std::get_if<std::int64_t>(&row[5]);
+        const auto *tags         = std::get_if<std::string_view>(&row[6]);
+        const auto *rating_score = std::get_if<std::int64_t>(&row[7]);
+        const auto *rating_count = std::get_if<std::int64_t>(&row[8]);
+        if (!id || !name || !category || !price || !quantity || !active || !tags || !rating_score ||
+            !rating_count)
         {
-            const item_row &r = rows[i];
-            if (i > 0)
-            {
-                out.push_back(',');
-            }
-            out += "{\"id\":";
-            out += integer_or_zero(r.id);
-            out += ",\"name\":";
-            append_json_string(out, r.name);
-            out += ",\"category\":";
-            append_json_string(out, r.category);
-            out += ",\"price\":";
-            out += integer_or_zero(r.price);
-            out += ",\"quantity\":";
-            out += integer_or_zero(r.quantity);
-            out += ",\"active\":";
-            out += is_true(r.active) ? "true" : "false";
-            out += ",\"tags\":";
-            // jsonb arrives as a JSON array in text form; keep it verbatim.
-            if (r.tags.size() > 1 && r.tags.front() == '[' && r.tags.back() == ']')
-            {
-                out += r.tags;
-            }
-            else
-            {
-                out += "[]";
-            }
-            out += ",\"rating\":{\"score\":";
-            out += integer_or_zero(r.rating_score);
-            out += ",\"count\":";
-            out += integer_or_zero(r.rating_count);
-            out += "}}";
+            return false;
         }
-        out += "],\"count\":";
-        out += std::to_string(rows.size());
-        out.push_back('}');
-        return out;
+        http::obj_val tag_list;
+        tag_list.from_json(std::string(*tags));
+        if (!tag_list.is_array())
+        {
+            return false;
+        }
+        item.id       = static_cast<int>(*id);
+        item.name     = *name;
+        item.category = *category;
+        item.price    = static_cast<int>(*price);
+        item.quantity = static_cast<int>(*quantity);
+        item.active   = *active != 0;
+        item.tags.reserve(tag_list.size());
+        for (unsigned int t = 0; t < tag_list.size(); ++t)
+        {
+            item.tags.push_back(tag_list[t].to_string());
+        }
+        item.rating.score = static_cast<int>(*rating_score);
+        item.rating.count = static_cast<int>(*rating_count);
+        return true;
     }
 
-    std::string render_fortunes(std::vector<fortune_row> &rows)
+    class params_pool
     {
-        rows.push_back(fortune_row{0, "Additional fortune added at request time."});
-        std::sort(rows.begin(), rows.end(), [](const fortune_row &a, const fortune_row &b) {
-            return a.message < b.message;  // std::string::compare is byte-ordinal
+      public:
+        std::vector<http::obj_val> &acquire()
+        {
+            std::lock_guard lock(mutex_);
+            if (free_.empty())
+            {
+                all_.push_back(std::make_unique<std::vector<http::obj_val>>());
+                free_.push_back(all_.back().get());
+            }
+            std::vector<http::obj_val> *p = free_.back();
+            free_.pop_back();
+            return *p;
+        }
+        void release(std::vector<http::obj_val> &v) noexcept
+        {
+            v.clear();
+            std::lock_guard lock(mutex_);
+            free_.push_back(&v);
+        }
+
+      private:
+        std::mutex mutex_;
+        std::vector<std::unique_ptr<std::vector<http::obj_val>>> all_;
+        std::vector<std::vector<http::obj_val> *> free_;
+    };
+
+    params_pool &request_params()
+    {
+        static params_pool pool;
+        return pool;
+    }
+
+    class params_guard
+    {
+      public:
+        // 成员声明顺序与初始化顺序一致（params 在前），避免 -Wreorder。
+        explicit params_guard(params_pool &pool) : params(pool.acquire()), pool_(pool) {}
+        ~params_guard() { pool_.release(params); }
+        params_guard(const params_guard &)            = delete;
+        params_guard &operator=(const params_guard &) = delete;
+
+        std::vector<http::obj_val> &params;
+
+      private:
+        params_pool &pool_;
+    };
+
+    void render_fortunes(std::string &out, std::vector<fortune_view> &rows)
+    {
+        rows.push_back(fortune_view{0, "Additional fortune added at request time."});
+        std::sort(rows.begin(), rows.end(), [](const fortune_view &a, const fortune_view &b) {
+            return a.message < b.message;  // byte-ordinal, same as std::string::compare
         });
 
-        std::string out;
+        out.clear();
         out.reserve(rows.size() * 140 + 256);
         out += "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Fortunes</title></head>";
         out += "<body><table><tr><th>id</th><th>message</th></tr>";
-        for (const fortune_row &r : rows)
+        for (const fortune_view &r : rows)
         {
             out += "<tr><td>";
-            out += std::to_string(r.id);
+            append_int(out, r.id);
             out += "</td><td>";
             http::html_escape(out, r.message);
             out += "</td></tr>";
         }
         out += "</table></body></html>";
-        return out;
     }
 }  // namespace
 
 namespace http
 {
 //@urlpath(null,async-db)
-asio::awaitable<std::string> arena_async_db(std::shared_ptr<httppeer> peer)
+asio::awaitable<std::string> async_db(std::shared_ptr<httppeer> peer)
 {
     peer->type("application/json");
 
@@ -207,22 +220,44 @@ asio::awaitable<std::string> arena_async_db(std::shared_ptr<httppeer> peer)
     if (limit > 50) limit = 50;
 
     // 预处理：参数绑定，驱动按连接缓存 statement，池化连接跨请求复用 warm 路径。
-    const std::string sql = "SELECT id,name,category,price,quantity,active,tags,rating_score,rating_count FROM items WHERE price BETWEEN ? AND ? LIMIT ?";
-    std::vector<http::obj_val> params;
+    // PG 直接用 $n 占位符，框架不再做 ? -> $n 转换。
+    // params 从跨线程池租用（容量复用），协程结束才归还——重试路径挂起后还要读它。
+    const std::string &sql = SQL_ITEMS_BY_PRICE;
+    params_guard leased_params(request_params());
+    std::vector<http::obj_val> &params = leased_params.params;
     params.emplace_back(min_price);
     params.emplace_back(max_price);
     params.emplace_back(limit);
 
-    std::vector<item_row> rows;
-    rows.reserve(static_cast<std::size_t>(limit));
+    // 整取：先把所有行读进结果集、连接随即归还，再解码渲染；渲染阶段不再占用连接。
+    // Rows go into arena_db_item_t (libs/types/arena_json.h) and the body is
+    // serialized by json_encode, paozhu's generated serializer.
+    http::arena_db_t body;
     try
     {
-        auto link = std::make_unique<orm::db_conn>("pg");
-        co_await link->async_query_prepared(sql, params, rows);
+        auto link = make_pg_conn();
+        orm::pg_wire_result rs;
+        orm::pg_prepared_weak_ptr used;
+
+        co_await link->async_query_prepared_wire_all(sql, params, {}, rs, used);
         if (link->iserror || !link->error_msg.empty())
         {
             respond_db_error(peer, "database query failed");
             co_return "";
+        }
+
+        std::vector<orm::col_value_variant> row;
+        std::vector<std::string> row_backing;
+        body.items.reserve(rs.row_count());
+        for (std::size_t i = 0; i < rs.row_count(); ++i)
+        {
+            http::arena_db_item_t item;
+            if (!rs.decode_row(i, row, row_backing) || !to_item(row, item))
+            {
+                respond_db_error(peer, "database query failed: row");
+                co_return "";
+            }
+            body.items.push_back(std::move(item));
         }
     }
     catch (const std::exception &)
@@ -231,43 +266,69 @@ asio::awaitable<std::string> arena_async_db(std::shared_ptr<httppeer> peer)
         co_return "";
     }
 
-    peer->output = render_items(rows);
+    body.count   = static_cast<int>(body.items.size());
+    peer->output = json_encode(body);
     co_return "";
 }
 
 //@urlpath(null,fortunes)
-asio::awaitable<std::string> arena_fortunes(std::shared_ptr<httppeer> peer)
+asio::awaitable<std::string> fortunes(std::shared_ptr<httppeer> peer)
 {
     peer->type("text/html; charset=utf-8");
 
-    // 201 = 200 seeded rows + the runtime row appended by render_fortunes().
-    // The seed is this repo's own: 12 TechEmpower rows plus
-    // generate_series(13,200) in data/pgdb-seed.sql, not the 12-row TE
-    // contract; reserve() only sets capacity either way.
-    std::vector<fortune_row> rows;
-    rows.reserve(201);
+    // 整取：co_await 返回时连接已归还；排序和 HTML 渲染只读结果集缓冲区，
+    // message 不再逐行拷贝。reserve(row_count + 1) 给下面追加的运行时行留位。
     try
     {
-        auto link = std::make_unique<orm::db_conn>("pg");
-        co_await link->async_query_prepared("SELECT id,message FROM fortune", {}, rows);
+        auto link = make_pg_conn();
+        orm::pg_wire_result rs;
+        orm::pg_prepared_weak_ptr used;
+
+        co_await link->async_query_prepared_wire_all(SQL_FORTUNES, {}, {}, rs, used);
         if (link->iserror || !link->error_msg.empty())
         {
             respond_db_error(peer, "database query failed");
             co_return "";
         }
+        static constexpr std::array<std::uint32_t, 2> oids = {23, 25};
+        if (rs.col_names.size() != 2 || rs.col_oids.size() != 2 || rs.col_formats.size() != 2 ||
+            rs.col_names[0] != "id" || rs.col_names[1] != "message" ||
+            !std::equal(rs.col_oids.begin(), rs.col_oids.end(), oids.begin()) ||
+            (rs.col_formats[0] != 0 && rs.col_formats[0] != 1) || rs.col_formats[1] != 0 ||
+            rs.row_count() == 0)
+        {
+            respond_db_error(peer, "database query failed: schema or empty fortune");
+            co_return "";
+        }
+
+        thread_local std::vector<fortune_view> rows;
+        rows.clear();
+        rows.reserve(rs.row_count() + 1);
+        std::vector<orm::col_value_variant> row;
+        std::vector<std::string> row_backing;
+        for (std::size_t i = 0; i < rs.row_count(); ++i)
+        {
+            const std::int64_t *id         = nullptr;
+            const std::string_view *message = nullptr;
+            if (rs.decode_row(i, row, row_backing) && row.size() == 2)
+            {
+                id      = std::get_if<std::int64_t>(&row[0]);
+                message = std::get_if<std::string_view>(&row[1]);
+            }
+            if (!id || !message)
+            {
+                respond_db_error(peer, "database query failed: fortune row");
+                co_return "";
+            }
+            rows.push_back(fortune_view{*id, *message});
+        }
+        render_fortunes(peer->output, rows);
     }
     catch (const std::exception &)
     {
         respond_db_error(peer, "database query failed");
         co_return "";
     }
-    if (rows.empty())
-    {
-        respond_db_error(peer, "fortune table is empty");
-        co_return "";
-    }
-
-    peer->output = render_fortunes(rows);
     co_return "";
 }
 }  // namespace http

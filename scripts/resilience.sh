@@ -26,6 +26,7 @@ set -euo pipefail
 
 SOURCE_DIR="$(cd "$(dirname "$0")/lib" && pwd)"
 source "$SOURCE_DIR/common.sh"
+source "$SOURCE_DIR/system.sh"
 source "$SOURCE_DIR/framework.sh"
 source "$SOURCE_DIR/profiles.sh"
 cd "$ROOT_DIR"
@@ -136,7 +137,7 @@ unset _res_cpu_split
 RES_DURATION="${RES_DURATION:-45}"   # max seconds per attack (verdicts are clear well inside this; an attack ends early if the server dies OR is clearly surviving)
 RES_MIN_DURATION="${RES_MIN_DURATION:-8}"  # never early-exit "clearly surviving" before this many seconds
 RES_SETTLE="${RES_SETTLE:-6}"        # ... and only once peak RSS has been flat (and liveness 100%) this long
-RES_CONNS="${RES_CONNS:-32768}"      # connections the slow attacks hold (goroutine-backed now; capped under the ~28k single-IP port ceiling)
+RES_CONNS="${RES_CONNS:-32768}"      # connections the slow attacks hold (goroutine-backed; past the default 28,232-port range, see Host tuning)
 RES_BODY_SIZE="${RES_BODY_SIZE:-104857600}"  # 100 MiB declared body for slow-body (pre-alloc pressure)
 RES_DRIP="${RES_DRIP:-1.0}"          # seconds between drips
 RES_DRIP_BYTES="${RES_DRIP_BYTES:-256}"       # bytes per drip for slow-body/huge-chunk: ~256 B/s, slow
@@ -292,6 +293,23 @@ else
 fi
 info "attacks: ${ATTACKS[*]}"
 build_go_attacker
+
+# ── Host tuning ──────────────────────────────────────────────────────────────
+# The hold attacks keep up to 32,768 connections open to one 127.0.0.1 port,
+# more than the kernel's default ephemeral range gives one destination (28,232).
+# Past that, connect() fails, and the liveness probe, which dials the same port,
+# gets no port either and reads as a server that stopped answering. A benchmark
+# run widens the range, but the host keeps that only until it reboots, so the
+# suite applies the lasting part of system_tune itself (socket limits, CPU
+# governor) rather than depend on what ran before it. The per-run part stays
+# out: a benchmark resets the loopback MTU when it ends, so every verdict so far
+# was measured at the default.
+if [ "${SKIP_TUNE:-}" != "true" ]; then
+    system_tune_governor
+    system_tune_sockets
+else
+    info "skipping host tuning as requested (SKIP_TUNE=true)"
+fi
 info "box: mem=$RES_MEM cpuset=$RES_CPUSET attack_cpus=$ATTACK_CPUS  duration=${RES_DURATION}s conns=$RES_CONNS"
 
 # ── Measurement helpers ──────────────────────────────────────────────────────

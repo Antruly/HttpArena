@@ -269,13 +269,29 @@
       "response": true
     }
   },
+  "barejs-uws": {
+    "dir": "barejs-uws",
+    "description": "BareJS web framework running on Node.js with its built-in uWebSockets.js driver, zero-allocation context pooling, built-in compression middleware, static file handler, and native WebSocket routing.",
+    "repo": "https://github.com/xarhang/bareJS",
+    "type": "experimental",
+    "engine": "uWebSockets.js",
+    "mode": "standard",
+    "website": "https://xarhang.github.io/bareJS/",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
   "barejs": {
     "dir": "barejs",
     "description": "JIT-specialized web framework for Bun with zero-allocation context pooling, built-in compression middleware, static file handler, and native WebSocket routing.",
     "repo": "https://github.com/xarhang/bareJS",
-    "type": "emerging",
+    "type": "experimental",
     "engine": "bun",
     "mode": "standard",
+    "website": "https://xarhang.github.io/bareJS/",
     "completeness": {
       "routing": true,
       "middleware": true,
@@ -305,6 +321,21 @@
     "type": "emerging",
     "engine": "blackbull",
     "mode": "standard",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
+  "bootgly": {
+    "dir": "bootgly",
+    "description": "Bootgly is a dependency-free PHP 8.4+ framework with its own non-blocking HTTP server, router, middlewares and async PostgreSQL driver, all in pure PHP.",
+    "repo": "https://github.com/bootgly/bootgly",
+    "type": "emerging",
+    "engine": "Bootgly HTTP Server CLI",
+    "mode": "standard",
+    "website": "https://bootgly.com",
     "completeness": {
       "routing": true,
       "middleware": true,
@@ -559,6 +590,21 @@
     "type": "emerging",
     "engine": "zerg",
     "mode": "standard"
+  },
+  "dox": {
+    "dir": "dox",
+    "description": "Dox, a Dart web framework, on its native Rust HTTP server with one isolate per CPU core. Queries use Dox ORM models; fortunes render with dox_view.",
+    "repo": "https://github.com/dartondox/dox",
+    "type": "experimental",
+    "engine": "dox-http-native",
+    "mode": "standard",
+    "website": "https://dartondox.dev",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
   },
   "drogon": {
     "dir": "drogon",
@@ -945,6 +991,20 @@
     "completeness": {
       "routing": true,
       "middleware": true,
+      "request": true,
+      "response": true
+    }
+  },
+  "Galay": {
+    "dir": "galay",
+    "description": "C++23 coroutine HTTP/1.1 & HTTPS server using Galay's io_uring/epoll backend on Linux, built-in routing, and request/response APIs.",
+    "repo": "https://github.com/gzj-creator/galay",
+    "type": "emerging",
+    "engine": "galay-kernel",
+    "mode": "standard",
+    "completeness": {
+      "routing": true,
+      "middleware": false,
       "request": true,
       "response": true
     }
@@ -1794,6 +1854,14 @@
       }
     ]
   },
+  "naati": {
+    "dir": "naati",
+    "description": "naati v0.1.4 (Clang PGO + ThinLTO), a drop-in replacement for NGINX written in Goose with native Linux io_uring, pure-Goose TLS 1.3 record framing over libcrypto AEAD, pure-Goose QUIC v1 / HTTP/3 with packed UDP GSO and RFC 8899 DPLPMTUD, and built-in brotli_static and gzip_static. Compiled with a Goose HttpArena handler module (harena.goose) using Goose's stdlib json module (stdlib/json.goose) for /json/{count}, plus /baseline11, /baseline2, /echo, /delay/{ms} (native non-blocking timer), /ws (RFC 6455 WebSocket echo), /spec & /spec/headers, and /benchmark.BenchmarkService/GetSum (unary gRPC with HTTP/2 trailers); /pipeline and /static/* run on naati's native return and static-file fast paths. HTTP/1.1 + h2c + WS on :8080, h1 TLS on :8081, h2c on :8082, h2 + h3 on :8443, and live-reloading TLS on :9000 via ssl_certificate variables and ssl_certificate_cache.",
+    "repo": "https://github.com/malotho/naati",
+    "type": "infrastructure",
+    "engine": "naati",
+    "website": "https://malotho.github.io/naati/"
+  },
   "nestjs": {
     "dir": "nestjs",
     "description": "NestJS 11 on the Express platform adapter, default configuration. Routing and parameter decorators through the Nest API, controller return values serialized by the framework, gzip through the compression middleware the Nest docs recommend.",
@@ -2050,9 +2118,9 @@
   },
   "paozhu": {
     "dir": "paozhu",
-    "description": "Paozhu C++20 web framework on standalone Asio, built from the upstream mini_project.sh clean scaffold. Annotated controller routes answer /baseline11, /baseline2, /pipeline, /echo, /json/{count}?m={multiplier}, /delay/{ms}, /async-db?min=&max=&limit= and /fortunes; the dataset is parsed once at startup and serialized per request, /echo returns the raw request body byte-for-byte, and the DB routes use paozhu's own async Postgres driver. /static/* is served by the framework's native static path from the mounted /data/static (wwwpath=/data) with an on-disk compression cache pre-warmed at startup. Two server instances share the image: plaintext HTTP/1.1 on :8080 and ALPN h2 on :8443, plus a second instance whose TLS listener on :8081 advertises only http/1.1 for json-tls, 8gbit and static-tls and whose cleartext :8082 listener serves h2c prior-knowledge for baseline-h2c and json-h2c.",
+    "description": "Paozhu C++20 web framework on standalone Asio, built from the upstream mini_project.sh clean scaffold. Annotated controller routes answer /baseline11, /baseline2, /pipeline, /echo, /json/{count}?m={multiplier}, /delay/{ms}, /async-db?min=&max=&limit= and /fortunes; the dataset is decoded once at startup and every response serialized per request with paozhu's JSON reflection (json_decode / json_encode generated by paozhu_cli), /echo returns the raw request body byte-for-byte, and the DB routes use paozhu's own async Postgres driver and its row decoder. /static/* is served by the framework's native static path from the mounted /data/static (wwwpath=/data) with an on-disk compression cache pre-warmed at startup. Two server instances share the image: plaintext HTTP/1.1 on :8080 and ALPN h2 on :8443, plus a second instance whose TLS listener on :8081 advertises only http/1.1 for json-tls, 8gbit and static-tls and whose cleartext :8082 listener serves h2c prior-knowledge for baseline-h2c and json-h2c.",
     "repo": "https://github.com/hggq/paozhu",
-    "type": "experimental",
+    "type": "flagship",
     "engine": "paozhu",
     "mode": "standard",
     "completeness": {
@@ -2419,6 +2487,20 @@
     "repo": "",
     "type": "engine",
     "engine": "epoll"
+  },
+  "Ruvel": {
+    "dir": "ruvel",
+    "description": "A laravel alternative framework for rust developers",
+    "repo": "https://github.com/Stephan-MC/ruvel-ui",
+    "type": "experimental",
+    "engine": "ruvel",
+    "mode": "standard",
+    "completeness": {
+      "routing": true,
+      "middleware": true,
+      "request": true,
+      "response": true
+    }
   },
   "salvo": {
     "dir": "salvo",
@@ -3112,7 +3194,7 @@
   },
   "viltrum": {
     "dir": "viltrum",
-    "description": "HTTP framework for V with its own engine: one SO_REUSEPORT epoll worker per CPU, pipelined responses batched into one write, and no allocation per request inside the framework (CI-enforced). Router with :params, middleware chain (c.next()), compile-time JSON encoder, gzip middleware on its own DEFLATE encoder, static files with ETag, ranges and precompressed .br/.gz copies. TLS 1.3 on the same workers: the common handshake (X25519, RSA-PSS) and the AES-GCM records on its own code, the rest on mbedtls, the TLS library V ships; certificates reloaded when the files change. HTTP/2 on the same workers and through the same router and Ctx: over TLS by ALPN and cleartext with prior knowledge, its own HPACK, flow control and RFC 9113 limits. WebSocket (RFC 6455) on the same workers, messages handed over as views into the read buffer. A quiet connection holds no buffers (they are lent per event). Request framing is smuggling-hardened (Content-Length and chunked) and fuzzed in CI. async-db and fortunes park the request (Ctx.suspend) while the entry's own Postgres wire client (no libpq) runs the query; fortunes renders with V's compile-time templates. Default configuration.",
+    "description": "HTTP framework for V with its own engine: one SO_REUSEPORT epoll worker per CPU, pipelined responses batched into one write, and no allocation per request inside the framework (CI-enforced). Router with :params, middleware chain (c.next()), compile-time JSON encoder, gzip middleware on its own DEFLATE encoder, static files with ETag, ranges and precompressed .br/.gz copies. TLS 1.3 on the same workers: the common handshake (X25519, RSA-PSS) and the AES-GCM records on its own code, the rest on mbedtls, the TLS library V ships; certificates reloaded when the files change. HTTP/2 on the same workers and through the same router and Ctx: over TLS by ALPN and cleartext with prior knowledge, its own HPACK, flow control and RFC 9113 limits. HTTP/3 on its own QUIC (RFC 9000/9001/9002) and QPACK, over UDP on the same workers, port and router, with recvmmsg/sendmmsg and UDP GSO. WebSocket (RFC 6455) on the same workers, messages handed over as views into the read buffer. A quiet connection holds no buffers (they are lent per event). Request framing is smuggling-hardened (Content-Length and chunked) and fuzzed in CI. async-db and fortunes park the request (Ctx.suspend) while V's Postgres driver (db.pg, libpq) runs the query on its own thread; fortunes renders with viltrum's own template engine (Mustache syntax, escaped by default, no allocation per page). gRPC unary through the same router over HTTP/2: messages are V structs, encoded and decoded at compile time by viltrum's protobuf codec (Ctx.grpc_read, Ctx.grpc_reply), and grpc-status goes out as a trailer field. Default configuration.",
     "repo": "https://github.com/Tuntii/viltrum",
     "type": "experimental",
     "engine": "viltrum",
@@ -3147,7 +3229,7 @@
   },
   "wastnet": {
     "dir": "wastnet",
-    "description": "wastnet 1.0.3 annotation MVC (wastnet-mvc: @RestController / @Endpoint / @PathParam / @WebSocket) on top of its own zero-dependency Java NIO engine. Standard configuration: a single AnnotationRouterHandler is shared by four listeners - :8080 plaintext HTTP/1.1 (carrying the WebSocket upgrade), :8081 HTTP/1.1 + TLS advertising ALPN http/1.1, :8082 h2c prior-knowledge, :8443 h2 over TLS with ALPN h2. Static files go through the framework's HttpResourceRoute (sendfile zero-copy, ETag/Last-Modified); dynamic JSON responses are compressed by the framework's built-in GZIP (HttpOptions.GZIP) and JSON is serialized per request by wast, the library wastnet's own MVC layer uses. Each listener gets a worker pool sized to the 64 available cores, and HTTP/1.1 pipelining is enabled through HttpOptions.PIPELINE_ENABLED (it is off by default). Both are documented production settings.",
+    "description": "wastnet on its own zero-dependency Java NIO engine. Routing and path/query params through the wastnet-mvc annotation API (@RestController / @Endpoint / @PathParam / @WebSocket), JSON via wast, the library the MVC layer serializes with, gzip through the framework's built-in response compression on :8080, static files through HttpResourceRoute with sendfile, ETag and pre-compressed-asset detection, gRPC unary over h2 with protobuf-java codecs, and Postgres through HikariCP and JDBC. HTTP/1.1 on :8080 (carrying the WebSocket upgrade), HTTP/1.1 over TLS on :8081, h2c on :8082, h2 over TLS on :8443, one worker pool per listener sized to the available cores.",
     "repo": "https://github.com/wycst02/wastnet",
     "type": "experimental",
     "engine": "wastnet",

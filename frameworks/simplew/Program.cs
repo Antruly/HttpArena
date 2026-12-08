@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Text.Json;
 
 using Npgsql;
@@ -102,6 +103,17 @@ void ConfigureRoutes(SimpleWServer server)
     // binary payload.
     server.MapPost("/echo", (HttpSession s) => s.Response.Body(s.Request.Body.ToArray(), "application/octet-stream"));
 
+    // /spec, the compliance route (site/content/docs/test-profiles/compliance/): mapped like
+    // the routes above, so it goes through the same SimpleW parser and router. GET and HEAD
+    // answer a fixed body of at least five bytes - h2spec skips a flow-control test below that.
+    // POST is the same echo as /echo; Request.Body holds the body whatever its framing.
+    server.MapGet("/spec", (HttpSession s) => s.Response.Text("spec ok"));
+    server.Map("HEAD", "/spec", (HttpSession s) => s.Response.Text("spec ok"));
+    server.Map("OPTIONS", "/spec", (HttpSession s) => s.Response.AddHeader("Allow", "GET, HEAD, POST, OPTIONS"));
+    server.MapPost("/spec", (HttpSession s) => s.Response.Body(s.Request.Body.ToArray(), "application/octet-stream"));
+    server.MapGet("/spec/headers", (HttpSession s) => SpecHeaders(s));
+    server.MapPost("/spec/headers", (HttpSession s) => SpecHeaders(s));
+
     server.MapGet("/json/:count", (HttpSession s) =>
         JsonResponse(s, GetRouteInt(s, "count", 50), GetQueryInt(s, "m", 1)));
 
@@ -119,6 +131,20 @@ void ConfigureRoutes(SimpleWServer server)
         ws.OnBinary((conn, ctx, msg) => conn.SendBinaryAsync(msg));
         ws.OnUnknown((conn, ctx, msg) => conn.SendTextAsync(msg.RawText));
     });
+}
+
+// Every request header as SimpleW stored it, one "Name: Value" line each. The probe's
+// normalization tests read this back to see what became of a malformed header name.
+HttpResponse SpecHeaders(HttpSession session)
+{
+    var text = new StringBuilder();
+
+    foreach (var header in session.Request.Headers.EnumerateAll())
+    {
+        text.Append(header.Key).Append(": ").Append(header.Value).Append('\n');
+    }
+
+    return session.Response.Text(text.ToString());
 }
 
 HttpResponse Text(HttpSession session, long value) => session.Response.Text(value.ToString());

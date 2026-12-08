@@ -1,0 +1,5 @@
+{
+  "framework": "bootgly",
+  "tls": "pass",
+  "check": "none"
+}

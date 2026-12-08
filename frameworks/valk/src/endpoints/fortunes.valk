@@ -1,0 +1,67 @@
+use valk.template
+
+struct Fortune {
+    id: int
+    message: &[u8]
+
+    + fn gt(other: Fortune) bool $gt $inline {
+        return this.message.compare(other.message) > 0
+    }
+}
+
+struct FortunesPage {
+    fortunes: Array[Fortune]
+}
+
+global views: template.Engine (load_views())
+global fortune_list: Array[Fortune] (.new(208))
+global fortune_text: ByteBuffer (.new(24_576))
+
+fn load_views() template.Engine {
+    let engine = template.Engine.new()
+    engine.set_many(#embed_dir("src/views"))
+    return engine
+}
+
+fn render_fortunes(ctx: &RouteCtx, list: Array[Fortune]) {
+    list.append(Fortune {
+        id: 0
+        message: "Additional fortune added at request time."
+    })
+    list.sort()
+    resp_buf.clear()
+    views.render_into("fortunes.html", FortunesPage { fortunes: list }, resp_buf) ! {
+        ctx.res.send("render error", 500, "text/plain; charset=utf-8")
+        return
+    }
+    ctx.res.send(resp_buf.view(0, resp_buf.length), 200, "text/html; charset=utf-8")
+}
+
++ fn fortunes(ctx: &RouteCtx) {
+    let query = db_pool().start(STMT_FORTUNES) !? null
+    if isset(query) {
+        let result = query.run() !? null
+        if isset(result) {
+            defer result.release()
+            let list = fortune_list
+            let text = fortune_text
+            list.clear()
+            text.clear()
+            while result.next_row() {
+                let start = text.length
+                let len = result.col_write(1, text)
+                list.append(Fortune {
+                    id: result.col_int(0)
+                    message: text.view(start, len)
+                })
+            }
+            render_fortunes(ctx, list)
+            list.clear()
+            return
+        }
+    }
+    let list = fortune_list
+    list.clear()
+    render_fortunes(ctx, list)
+    list.clear()
+}

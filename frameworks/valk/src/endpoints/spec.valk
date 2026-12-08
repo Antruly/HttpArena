@@ -1,0 +1,84 @@
+use valk.compress
+use valk.http
+use valk.json
+
++ global spec_options_headers: http.Headers (http.Headers{ "Allow" => "GET, HEAD, POST, OPTIONS" })
+global spec_close_headers: http.Headers (http.Headers{ "Connection" => "close" })
+
++ fn spec_get(ctx: &RouteCtx) {
+    ctx.res.send("spec ok", 200, "text/plain")
+}
+
++ fn spec_options(ctx: &RouteCtx) {
+    ctx.res.send("", 200, "text/plain", spec_options_headers)
+}
+
++ fn spec_headers(ctx: &RouteCtx) {
+    let headers = ctx.req.headers()
+    let buf = resp_buf
+    buf.clear()
+    each headers as value, name {
+        buf.write(name)
+        buf.write(": ")
+        buf.write(value)
+        buf.write_byte('\n')
+    }
+    ctx.res.send(buf.view(0, buf.length), 200, "text/plain")
+}
+
+fn decompress_deflate(body: local &[u8], limit: uint) String !compress.CompressError {
+    return compress.decompress(body, compress.Format.zlib, limit) ! {
+        if E == .too_large : throw E
+        return compress.decompress(body, compress.Format.deflate, limit) !>
+    }
+}
+
++ fn parse_body(ctx: &RouteCtx) {
+    let ce = ctx.req.header_view("content-encoding") !? ""
+    let body: local &[u8] = ctx.req.body
+    let decoded = ""
+    if ce.length > 0 {
+        let limit: uint = 2 * 1024 * 1024
+        if ce.equals_ignore_ascii_case("gzip") || ce.equals_ignore_ascii_case("x-gzip") {
+            decoded = compress.decompress(body, compress.Format.gzip, limit) ! {
+                ctx.res.send("bad encoding", E == .too_large ? 413 : 400, "text/plain", spec_close_headers)
+                return
+            }
+            body = decoded.view()
+        } else if ce.equals_ignore_ascii_case("deflate") {
+            decoded = decompress_deflate(body, limit) ! {
+                ctx.res.send("bad encoding", E == .too_large ? 413 : 400, "text/plain", spec_close_headers)
+                return
+            }
+            body = decoded.view()
+        } else if ce.equals_ignore_ascii_case("zstd") {
+            decoded = compress.decompress(body, compress.Format.zstd, limit) ! {
+                ctx.res.send("bad encoding", E == .too_large ? 413 : 400, "text/plain", spec_close_headers)
+                return
+            }
+            body = decoded.view()
+        }
+    }
+
+    let ct = ctx.req.header_view("content-type") !? ""
+    let semi = ct.index_of_byte(';') !? ct.length
+    let media = ct.view(0, semi)
+    if media.equals_ignore_ascii_case("application/json") {
+        let _ = json.decode(body) ! {
+            let status: u16 = match E : u16 {
+                .too_large(_, _) => 413
+                default => 400
+            }
+            ctx.res.send("bad json", status, "text/plain", spec_close_headers)
+            return
+        }
+    } else if media.equals_ignore_ascii_case("application/x-www-form-urlencoded")
+        || media.equals_ignore_ascii_case("multipart/form-data") {
+        let form = ctx.req.form()
+        if form.length >= 1024 {
+            ctx.res.send("too many form fields", 413, "text/plain", spec_close_headers)
+            return
+        }
+    }
+    ctx.res.send("ok", 200, "text/plain")
+}

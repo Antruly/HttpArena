@@ -14,9 +14,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * TechEmpower-style DB profiles against the HttpArena Postgres sidecar.
@@ -34,6 +32,7 @@ public class DbController {
             "SELECT id, name, category, price, quantity, active, tags, rating_score, rating_count "
             + "FROM items WHERE price BETWEEN ? AND ? LIMIT ?";
     private static final String FORTUNE_QUERY = "SELECT id, message FROM fortune";
+    private static final String[] EMPTY_TAGS = new String[0];
 
     // DATABASE_URL (postgres://user:pass@host:port/db) is injected by the harness; parsed once here.
     private static final URI DB_URI = dbUri();
@@ -134,13 +133,13 @@ public class DbController {
     // matching the canonical TechEmpower parameter name some load generators send).
     // Returns {"items":[...],"count":N}; empty list when no rows match or the DB is down.
     @Endpoint(value = "/async-db", responseType = ContentType.JSON)
-    public Map<String, Object> asyncDb(
+    public JsonResult asyncDb(
             @RequestParam(value = "min", required = false, defaultValue = "10") int min,
             @RequestParam(value = "max", required = false, defaultValue = "50") int max,
             @RequestParam(value = "limit", required = false, defaultValue = "50") int limit,
             @RequestParam(value = "queries", required = false, defaultValue = "-1") int queries) {
         int n = Math.max(1, Math.min(50, queries > 0 ? queries : limit));
-        List<Map<String, Object>> items = new ArrayList<Map<String, Object>>(n);
+        List<JsonResult.Item> items = new ArrayList<JsonResult.Item>(n);
         try (Connection conn = pool().getConnection()) {
             try (PreparedStatement ps = conn.prepareStatement(ITEMS_QUERY)) {
                 ps.setInt(1, min);
@@ -150,20 +149,20 @@ public class DbController {
                     // Column order matches ITEMS_QUERY:
                     // 1=id 2=name 3=category 4=price 5=quantity 6=active 7=tags 8=rating_score 9=rating_count
                     while (rs.next()) {
-                        Map<String, Object> row = new LinkedHashMap<String, Object>(8);
-                        row.put("id", rs.getInt(1));
-                        row.put("name", rs.getString(2));
-                        row.put("category", rs.getString(3));
-                        row.put("price", rs.getInt(4));
-                        row.put("quantity", rs.getInt(5));
-                        row.put("active", rs.getBoolean(6));
+                        JsonResult.Item row = new JsonResult.Item();
+                        row.id = rs.getInt(1);
+                        row.name = rs.getString(2);
+                        row.category = rs.getString(3);
+                        row.price = rs.getInt(4);
+                        row.quantity = rs.getInt(5);
+                        row.active = rs.getBoolean(6);
                         String tagsJson = rs.getString(7);
-                        row.put("tags", tagsJson == null ? new ArrayList<String>(0)
-                                : JSON.parseArray(tagsJson, String.class));
-                        Map<String, Object> rating = new LinkedHashMap<String, Object>(2);
-                        rating.put("score", rs.getInt(8));
-                        rating.put("count", rs.getInt(9));
-                        row.put("rating", rating);
+                        row.tags = tagsJson == null ? EMPTY_TAGS
+                                : JSON.parseObject(tagsJson, String[].class);
+                        JsonResult.Item.Rating rating = new JsonResult.Item.Rating();
+                        rating.score = rs.getInt(8);
+                        rating.count = rs.getInt(9);
+                        row.rating = rating;
                         items.add(row);
                     }
                 }
@@ -174,15 +173,12 @@ public class DbController {
             e.printStackTrace();
             items.clear();
         }
-        Map<String, Object> result = new LinkedHashMap<String, Object>();
-        result.put("items", items);
-        result.put("count", items.size());
-        return result;
+        return new JsonResult(items, items.size());
     }
 
     @Endpoint(value = "/fortunes", responseType = ContentType.HTML)
     public String fortunes() {
-        List<Fortune> list = new ArrayList<Fortune>(201);
+        List<Fortune> list = new ArrayList<Fortune>(202);
         try (Connection conn = pool().getConnection()) {
             try (PreparedStatement ps = conn.prepareStatement(FORTUNE_QUERY)) {
                 try (ResultSet rs = ps.executeQuery()) {
@@ -200,7 +196,7 @@ public class DbController {
         list.add(new Fortune(0, "Additional fortune added at request time."));
         list.sort((a, b) -> a.message.compareTo(b.message));
 
-        StringBuilder out = new StringBuilder(32768);
+        StringBuilder out = new StringBuilder(list.size() * 136 + 128);
         out.append("<!DOCTYPE html><html><head><title>Fortunes</title></head><body>")
            .append("<table><tr><th>id</th><th>message</th></tr>");
         for (Fortune f : list) {
@@ -216,16 +212,26 @@ public class DbController {
         if (s == null) {
             return;
         }
+        int start = 0;
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
+            String entity;
             switch (c) {
-                case '&': out.append("&amp;"); break;
-                case '<': out.append("&lt;"); break;
-                case '>': out.append("&gt;"); break;
-                case '"': out.append("&quot;"); break;
-                case '\'': out.append("&#39;"); break;
-                default: out.append(c);
+                case '&': entity = "&amp;"; break;
+                case '<': entity = "&lt;"; break;
+                case '>': entity = "&gt;"; break;
+                case '"': entity = "&quot;"; break;
+                case '\'': entity = "&#39;"; break;
+                default: continue;
             }
+            if (i > start) {
+                out.append(s, start, i);
+            }
+            out.append(entity);
+            start = i + 1;
+        }
+        if (start < s.length()) {
+            out.append(s, start, s.length());
         }
     }
 

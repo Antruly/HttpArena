@@ -15,9 +15,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Clone Hical（包含 HttpArena benchmark 文件在 docker/HttpArena/ 下）
-# HICAL_REF pin 到固定 commit，确保构建可复现；更新跑分时改此值
+# HICAL_REF is pinned so builds are reproducible; bump it when re-running benchmarks.
+# 2ac761b is the first commit with the connection cap and TLS 1.3 knobs the
+# held-connection profiles need.
 ARG HICAL_REPO=https://github.com/Hical61/Hical.git
-ARG HICAL_REF=5ba57c95575401bf36499094fcf42eb900707939
+ARG HICAL_REF=2ac761b40de3cc1fa5f39aebdab292af941b2840
 
 WORKDIR /src
 RUN git init . && \
@@ -46,6 +48,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /src/build/httparena_server /server
+
+# The runner only injects DATABASE_* for async-db and fortunes, and there is
+# no general way to pass per-framework env, so the held-connection settings
+# have to live here. A high cap costs nothing for the other profiles, and
+# pinning TLS to 1.3 is harmless for them too since the clients already offer it.
+ENV HICAL_MAX_CONNECTIONS=1200000
+ENV HICAL_TLS_MIN_13=1
 
 EXPOSE 8080
 

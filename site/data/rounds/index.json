@@ -3,19 +3,19 @@
     "id": "rpi-1",
     "name": "Raspberry Pi 4 (arm64)",
     "host": "rpi",
-    "date": "2026-11-07",
+    "date": "2026-11-29",
     "cpu": "Cortex-A72",
     "cores": "4",
     "threads": "4",
     "ram": "3.7Gi",
     "os": "Debian GNU/Linux 13 (trixie)",
-    "kernel": "6.18.50+rpt-rpi-v8",
+    "kernel": "6.18.60+rpt-rpi-v8",
     "docker": "29.9.3",
     "docker_runtime": "runc",
     "governor": "performance",
     "arch": "aarch64",
     "cpu_max_mhz": "1800",
-    "commit": "116fd748a",
+    "commit": "418836d02",
     "tcp": {
       "lo_mtu": "1500",
       "congestion": "cubic",
@@ -23,7 +23,7 @@
       "rmem_max": "7500000",
       "wmem_max": "7500000"
     },
-    "main_commit": "76e0fad73bc8c055523d71dd1289cb1b8ba7bcab",
-    "main_commit_date": "2026-11-03T20:12:17Z"
+    "main_commit": "ce84005090fa98eedb8f6cc03aebad6a295d4340",
+    "main_commit_date": "2026-11-27T12:08:07Z"
   }
 ]

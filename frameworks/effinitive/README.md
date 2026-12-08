@@ -21,6 +21,7 @@ Ultra-high-performance custom HTTP server for .NET 11 — built from scratch for
 | `/json/{count}` | GET | Returns `count` items from the preloaded dataset |
 | `/async-db` | GET | PostgreSQL async range query |
 | `/echo` | POST | Returns the request body back verbatim |
+| `/spec`, `/spec/headers` | GET, HEAD, POST | The compliance route ([contract](https://http-arena.com/docs/test-profiles/compliance/)) for the h2 suite; OPTIONS is answered by the server itself (204) before routing |
 | `/static/*` | GET | Serves files from `/data/static` with MIME types and ETag support |
 | `/ws` | GET | WebSocket echo — reflects text, binary, and ping/pong frames |
 

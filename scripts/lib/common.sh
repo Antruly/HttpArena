@@ -21,6 +21,12 @@ H2C_PORT=8082     # h2c prior-knowledge (baseline-h2c, json-h2c profiles)
 # Run settings — can be overridden via env vars at invocation time.
 DURATION="${DURATION:-5s}"
 RUNS="${RUNS:-3}"
+# CPU cool-downs, in seconds: before every test - a profile at one connection count - and
+# between the runs of a test. Every run then starts on a CPU that has idled rather than one still
+# hot from the load (or the image build) before it, so no run, and no entry, inherits another's
+# heat. 0 skips them.
+COOLDOWN_TEST="${COOLDOWN_TEST:-30}"
+COOLDOWN_RUN="${COOLDOWN_RUN:-15}"
 THREADS="${THREADS:-64}"
 # The async profile's generator thread count, separately settable. It gets its own
 # knob because the profile is closed-loop - every connection holds one request for
@@ -122,6 +128,14 @@ log()   { echo "[$(date +%H:%M:%S)] $*"; }
 info()  { echo "[info] $*"; }
 warn()  { echo "[warn] $*" >&2; }
 fail()  { echo "[FAIL] $*" >&2; exit 1; }
+
+# cooldown <seconds> <why>: a pause for the CPU to cool down between measurements, announced in
+# the log, so that a run's timeline tells the pauses from the tests.
+cooldown() {
+    [ "${1:-0}" -gt 0 ] 2>/dev/null || return 0
+    info "cooling down ${1}s ($2)"
+    sleep "$1"
+}
 banner() {
     echo ""
     echo "=============================================="

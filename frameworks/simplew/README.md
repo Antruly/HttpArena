@@ -22,6 +22,7 @@ SimpleW is Modern Web Server for .NET. Designed for Simplicity. Built for Speed.
 | `/crud/items` | GET/POST | Paginated list and create endpoint for the CRUD profile |
 | `/crud/items/{id}` | GET/PUT | Cached read and cache-invalidating update endpoint |
 | `/echo` | POST | Returns the request body back verbatim |
+| `/spec`, `/spec/headers` | GET, HEAD, OPTIONS, POST | The compliance route ([contract](https://http-arena.com/docs/test-profiles/compliance/)) for the h1 and h2 suites |
 | `/static/{filename}` | GET | Serves preloaded static files with MIME types |
 | `/ws` | WS | Echo websocket endpoint |
 

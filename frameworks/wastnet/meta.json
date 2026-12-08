@@ -10,7 +10,7 @@
     "request": true,
     "response": true
   },
-  "description": "wastnet 1.0.3 annotation MVC (wastnet-mvc: @RestController / @Endpoint / @PathParam / @WebSocket) on top of its own zero-dependency Java NIO engine. Standard configuration: a single AnnotationRouterHandler is shared by four listeners - :8080 plaintext HTTP/1.1 (carrying the WebSocket upgrade), :8081 HTTP/1.1 + TLS advertising ALPN http/1.1, :8082 h2c prior-knowledge, :8443 h2 over TLS with ALPN h2. Static files go through the framework's HttpResourceRoute (sendfile zero-copy, ETag/Last-Modified); dynamic JSON responses are compressed by the framework's built-in GZIP (HttpOptions.GZIP) and JSON is serialized per request by wast, the library wastnet's own MVC layer uses. Each listener gets a worker pool sized to the 64 available cores, and HTTP/1.1 pipelining is enabled through HttpOptions.PIPELINE_ENABLED (it is off by default). Both are documented production settings.",
+  "description": "wastnet on its own zero-dependency Java NIO engine. Routing and path/query params through the wastnet-mvc annotation API (@RestController / @Endpoint / @PathParam / @WebSocket), JSON via wast, the library the MVC layer serializes with, gzip through the framework's built-in response compression on :8080, static files through HttpResourceRoute with sendfile, ETag and pre-compressed-asset detection, gRPC unary over h2 with protobuf-java codecs, and Postgres through HikariCP and JDBC. HTTP/1.1 on :8080 (carrying the WebSocket upgrade), HTTP/1.1 over TLS on :8081, h2c on :8082, h2 over TLS on :8443, one worker pool per listener sized to the available cores.",
   "repo": "https://github.com/wycst02/wastnet",
   "enabled": true,
   "tests": [
@@ -24,16 +24,21 @@
     "json-tls",
     "8gbit",
     "static-tls",
+    "connections-1m",
+    "connections-1m-tls",
     "async-db",
     "fortunes",
     "baseline-h2",
     "static-h2",
     "baseline-h2c",
     "json-h2c",
+    "unary-grpc",
+    "unary-grpc-tls",
     "echo-ws",
     "echo-ws-pipeline",
-    "echo-ws-limited",
-    "gateway-64"
+    "echo-ws-limited"
   ],
+  "spec": ["h1", "h2", "ws"],
+  "resilience": true,
   "maintainers": ["wycst02"]
 }

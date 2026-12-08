@@ -19,7 +19,8 @@ public final class JsonMessageConverter implements HttpMessageConverter {
         if (config.isPretty()) {
             response.body(JSON.toPrettifyJsonString(value));
         } else {
-            response.body(JSON.toJsonBytes(value));
+            // response.body(JSON.toJsonBytes(value));
+            JSON.writeJsonTo(value, response.wrapBodyOutputStream());
         }
     }
 

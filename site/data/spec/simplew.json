@@ -1,0 +1,174 @@
+{
+  "framework": "simplew",
+  "dir": "simplew",
+  "suites": {
+    "h1": {
+      "tool": "http11probe",
+      "version": "d50d818",
+      "passed": 140,
+      "total": 159,
+      "warnings": 16,
+      "failed": [
+        {
+          "id": "COMP-OPTIONS-STAR",
+          "test": "OPTIONS * is the only valid asterisk-form request",
+          "expected": "2xx or 405; close/timeout = warn",
+          "got": "400, connection closed",
+          "rfc": "RFC 9112 \u00a73.2.4",
+          "level": "Must"
+        },
+        {
+          "id": "COMP-UNKNOWN-TE-501",
+          "test": "Unknown Transfer-Encoding without CL should be rejected with 501",
+          "expected": "400/501 or close",
+          "got": "200, connection left open",
+          "rfc": "RFC 9112 \u00a76.1",
+          "level": "Must"
+        },
+        {
+          "id": "COMP-METHOD-CASE",
+          "test": "Lowercase method 'get' \u2014 methods are case-sensitive per RFC",
+          "expected": "400/405/501 or 2xx; close/timeout = warn",
+          "got": "404, connection left open",
+          "rfc": "RFC 9110 \u00a79.1",
+          "level": "Should"
+        },
+        {
+          "id": "COMP-UNKNOWN-METHOD",
+          "test": "Unrecognized method should be rejected with 501 or 405",
+          "expected": "501/405/400 or close",
+          "got": "404, connection left open",
+          "rfc": "RFC 9110 \u00a79.1",
+          "level": "Should"
+        },
+        {
+          "id": "SMUG-TE-NOT-FINAL-CHUNKED",
+          "test": "Transfer-Encoding where chunked is not final \u2014 server MUST respond with 400 (RFC 9112 \u00a76.3)",
+          "expected": "400 or close",
+          "got": "200, connection left open",
+          "rfc": "RFC 9112 \u00a76.3",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-CHUNK-BARE-SEMICOLON",
+          "test": "Chunk size with bare semicolon and no extension name must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection left open",
+          "rfc": "RFC 9112 \u00a77.1.1",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-CHUNK-EXT-INVALID-TOKEN",
+          "test": "Chunk extension with invalid token character must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection left open",
+          "rfc": "RFC 9112 \u00a77.1.1",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-TE-EMPTY-VALUE",
+          "test": "Transfer-Encoding with empty value must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection left open",
+          "rfc": "RFC 9112 \u00a76.1",
+          "level": "Must",
+          "note": "Used CL (ignored TE variant)"
+        },
+        {
+          "id": "SMUG-CHUNK-SIZE-TRAILING-OWS",
+          "test": "Chunk size with trailing whitespace before CRLF must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection left open",
+          "rfc": "RFC 9112 \u00a77.1",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-CHUNK-LEADING-SP",
+          "test": "Chunk size with leading space must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection left open",
+          "rfc": "RFC 9112 \u00a77.1",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-CHUNK-EXT-LF",
+          "test": "Bare LF in chunk extension \u2014 server MAY accept bare LF per RFC 9112 \u00a72.2",
+          "expected": "400 or 2xx",
+          "got": "no response, timed out",
+          "rfc": "RFC 9112 \u00a77.1.1",
+          "level": "May"
+        },
+        {
+          "id": "SMUG-CHUNK-EXT-CTRL",
+          "test": "NUL byte in chunk extension must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection left open",
+          "rfc": "RFC 9112 \u00a77.1.1",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-CHUNK-EXT-CR",
+          "test": "Bare CR (not CRLF) in chunk extension \u2014 some parsers treat CR alone as line ending",
+          "expected": "400 or close",
+          "got": "200, connection left open",
+          "rfc": "RFC 9112 \u00a77.1.1",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-CHUNK-LF-TRAILER",
+          "test": "Bare LF in chunked trailer termination \u2014 server MAY accept bare LF per RFC 9112 \u00a72.2",
+          "expected": "400 or 2xx",
+          "got": "no response, timed out",
+          "rfc": "RFC 9112 \u00a77.1",
+          "level": "May"
+        },
+        {
+          "id": "SMUG-TE-IDENTITY",
+          "test": "Transfer-Encoding: identity (deprecated) with CL must be rejected",
+          "expected": "400/501 or close",
+          "got": "200, connection left open",
+          "rfc": "RFC 9112 \u00a77",
+          "level": "Must",
+          "note": "Used CL (ignored TE variant)"
+        },
+        {
+          "id": "SMUG-MULTIPLE-HOST-COMMA",
+          "test": "Host header with comma-separated values must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection left open",
+          "rfc": "RFC 9110 \u00a77.2",
+          "level": "Must"
+        },
+        {
+          "id": "MAL-CONTROL-CHARS-HEADER",
+          "test": "Control characters in header value should be rejected",
+          "expected": "400 or close",
+          "got": "200, connection left open",
+          "level": "Must"
+        },
+        {
+          "id": "MAL-LONG-METHOD",
+          "test": "100KB method name should be rejected",
+          "expected": "400, 501 or close",
+          "got": "431, connection closed",
+          "level": "Should"
+        },
+        {
+          "id": "MAL-NUL-IN-HEADER-VALUE",
+          "test": "NUL byte in header value should be rejected",
+          "expected": "400 or close",
+          "got": "200, connection left open",
+          "level": "Must"
+        }
+      ]
+    },
+    "ws": {
+      "tool": "autobahn-testsuite",
+      "version": "25.10.1",
+      "passed": 244,
+      "total": 244,
+      "non_strict": 4,
+      "failed": []
+    }
+  }
+}

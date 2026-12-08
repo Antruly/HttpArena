@@ -1,11 +1,17 @@
 package com.httparena;
 
+import benchmark.Benchmark.SumReply;
+import benchmark.Benchmark.SumRequest;
+import com.google.protobuf.InvalidProtocolBufferException;
+import com.google.protobuf.MessageLite;
+import com.google.protobuf.Parser;
 import io.github.wycst.wastnet.http.HTTPServer;
 import io.github.wycst.wastnet.http.HttpOptions;
 import io.github.wycst.wastnet.http.annotation.AnnotationRouterHandler;
+import io.github.wycst.wastnet.http.h2.grpc.Marshaller;
 import io.github.wycst.wastnet.http.handler.HttpResourceRoute;
-import io.github.wycst.wastnet.socket.tcp.NioConfig;
 import io.github.wycst.wastnet.socket.conf.SocketOptions;
+import io.github.wycst.wastnet.socket.tcp.NioConfig;
 
 /**
  * HttpArena entry point.
@@ -31,13 +37,20 @@ public final class Main {
     public static void main(String[] args) {
         AnnotationRouterHandler router = new AnnotationRouterHandler()
                 .messageConverter(new JsonMessageConverter())
+                .grpcEnabled(true)
+                // Must precede scanPackages: the unary routes capture the reply marshaller at build time.
+                .grpcMarshaller(SumRequest.class, protoMarshaller(SumRequest.parser()))
+                .grpcMarshaller(SumReply.class, protoMarshaller(SumReply.parser()))
                 .scanPackages("com.httparena");
 
         // Static files go through the framework's own resource handler.
         router.resource(new HttpResourceRoute("/static", STATIC_DIR).detectPreCompressed(true));
 
-        NioConfig h1 = config();
-        HTTPServer.of(8080, h1).requestHandler(router).start();
+        NioConfig h1 = config().option(HttpOptions.GZIP, true); // "json-comp" needs HttpOptions.GZIP to be enabled
+        HTTPServer.of(8080, h1)
+                .h2c()
+                .requestHandler(router)
+                .start();
 
         NioConfig h1Tls = config();
         HTTPServer.of(8081, h1Tls)
@@ -47,7 +60,7 @@ public final class Main {
 
         NioConfig h2c = config();
         HTTPServer.of(8082, h2c)
-                .applicationProtocols("h2c")
+                .h2c()
                 .requestHandler(router)
                 .start();
 
@@ -59,15 +72,25 @@ public final class Main {
                 .start();
     }
 
-    private static NioConfig config() {
-        NioConfig nioConfig = new NioConfig().testMode(); // testMode includes HTTP/1.1 pipelining
-        nioConfig.option(HttpOptions.GZIP, true);
-        nioConfig.option(SocketOptions.ENABLE_VIRTUAL_THREAD, true); // JDK >= 21
-        nioConfig.option(HttpOptions.HTTP2_EXPOSE_DATE_HEADER, false);
+    private static <T extends MessageLite> Marshaller<T> protoMarshaller(Parser<T> parser) {
+        return new Marshaller<T>() {
+            @Override
+            public byte[] toByteArray(T value) {
+                return value.toByteArray();
+            }
 
-        // Clear text scenes, especially pipeline, improve performance
-        nioConfig.setReadBufferSize(16384);
-        nioConfig.setWriteBufferSize(16384);
-        return nioConfig;
+            @Override
+            public T parse(byte[] data) {
+                try {
+                    return parser.parseFrom(data);
+                } catch (InvalidProtocolBufferException e) {
+                    throw new IllegalArgumentException("malformed protobuf message", e);
+                }
+            }
+        };
+    }
+
+    private static NioConfig config() {
+        return new NioConfig().testMode(); // testMode includes HTTP/1.1 pipelining
     }
 }

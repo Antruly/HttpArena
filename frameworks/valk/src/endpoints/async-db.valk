@@ -1,0 +1,54 @@
+use valk.json
+
+struct DbPage {
+    items: Array[Item]
+    count: int
+}
+
+global tags_buf: ByteBuffer (.new(256))
+
++ fn async_db(ctx: &RouteCtx) {
+    let req = ctx.req
+    let min_price = (req.query_param_view("min") !? "").to_int() !? 10
+    let max_price = (req.query_param_view("max") !? "").to_int() !? 50
+    let limit = (req.query_param_view("limit") !? "").to_int() !? 50
+    if limit < 1 : limit = 1
+    if limit > 50 : limit = 50
+
+    let query = db_pool().start(STMT_ITEMS) ! {
+        ctx.res.send("{\"items\":[],\"count\":0}", 200, "application/json")
+        return
+    }
+    let result = query.arg(min_price).arg(max_price).arg(limit).run() ! {
+        ctx.res.send("{\"items\":[],\"count\":0}", 200, "application/json")
+        return
+    }
+    defer result.release()
+
+    let items = Array[Item].new(limit.to(uint))
+    let tbuf = tags_buf
+    while result.next_row() {
+        tbuf.clear()
+        result.col_write(6, tbuf)
+        let tags = json.decode_to[Array[String]](tbuf.view(0, tbuf.length)) !? Array[String].new()
+        items.append(Item {
+            id: result.col_int(0)
+            name: result.col_string(1)
+            category: result.col_string(2)
+            price: result.col_int(3)
+            quantity: result.col_int(4)
+            active: result.col_bool(5)
+            tags: tags
+            rating: Rating {
+                score: result.col_int(7)
+                count: result.col_int(8)
+            }
+        })
+    }
+    resp_buf.clear()
+    json.encode_into(DbPage { items: items, count: items.length.to(int) }, resp_buf) ! {
+        ctx.res.send("encode error", 500, "text/plain; charset=utf-8")
+        return
+    }
+    ctx.res.send(resp_buf.view(0, resp_buf.length), 200, "application/json")
+}

@@ -1,0 +1,2 @@
+[2026-12-02 06:59:23.907] [INFO] [125840008342656] [main.cpp:1067] [bench] maxConnections=1200000 estimated=12.7 GiB
+[2026-12-02 06:59:23.910] [INFO] [125840008342656] [main.cpp:1109] [bench] TLS 8081 minProtoVersion=1.3

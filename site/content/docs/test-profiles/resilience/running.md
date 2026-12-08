@@ -13,9 +13,9 @@ The suite is **off by default** — the attacks are destructive and need the who
 "resilience": true
 ```
 
-On a PR, a full `/benchmark` (no `-t`) then runs the suite for that entry **right after its benchmark**, on the self-hosted bench runner, and `--save` commits the verdicts to `site/data/resilience/<entry>.json` alongside the benchmark results. It rides the benchmark's slot on purpose: the bench host runs one job at a time, so the suite never competes with another run for CPU, memory or ports — contention that would corrupt a verdict. An entry without the flag is skipped.
+On a PR, a full `/benchmark` (no `-t`) then runs the suite for that entry **right after its benchmark**, on the self-hosted bench runner, and commits the verdicts to `site/data/resilience/<entry>.json` alongside the benchmark results. It rides the benchmark's slot on purpose: the bench host runs one job at a time, so the suite never competes with another run for CPU, memory or ports — contention that would corrupt a verdict. An entry without the flag is skipped.
 
-To run **only** the suite, without a benchmark, comment `/resilience -f <entry>` (add `--save` to commit the verdicts). It goes through the same approval and the same bench host as a benchmark, builds the image itself, and posts the report as its own comment. Only entries with the flag run; naming one that hasn't opted in is a no-op.
+To run **only** the suite, without a benchmark, comment `/resilience -f <entry>`; the verdicts are committed to the PR. It goes through the same queue and the same bench host as a benchmark, builds the image itself, and posts the report as its own comment. Only entries with the flag run; naming one that hasn't opted in is a no-op.
 
 ## Running it locally
 
@@ -27,14 +27,15 @@ To run **only** the suite, without a benchmark, comment `/resilience -f <entry>`
 
 `<entry>` is the directory under `frameworks/`, not the display name — entries that share a display name each keep their own file, the way `site/data/spec/<entry>.json` does. Without the flag and without a named attack, the runner is a no-op.
 
+Before the first attack the runner tunes the host the way a benchmark run does and leaves it tuned: the CPU governor goes to `performance` and the kernel's socket limits go up, the ephemeral port range among them (`1024-65535`). This needs `sudo`; `SKIP_TUNE=true` skips it, at the cost of the port range the [connection counts](#connection-counts) rely on.
+
 ## Tuning for a smaller machine
 
 Everything is an environment variable — nothing is pinned to the bench host, and the defaults are sized for a large dedicated box. The CPU split **auto-adapts** to the host's topology (see [The box](#the-box) below), so on a laptop or small VM the knobs that matter are the memory box, the connection counts, and the per-attack time cap:
 
 ```bash
-# Modest host: shrink the memory box, the connection counts, and the duration.
-# A single 127.0.0.1 reaches only ~28k ephemeral ports, so keep the connection
-# counts well below that (the big-box defaults are 32768).
+# Modest host: shrink the memory box, the connection counts, and the duration
+# (the big-box defaults are 32768 connections).
 RES_MEM=1g RES_DURATION=20 \
   RES_CONNS=4000 RES_H2_CONNS=4000 RES_DECOMP_CONNS=4000 RES_WS_CONNS=4000 RES_TLS_CONNS=512 \
   ./scripts/resilience.sh aspnet-minimal slow-body
@@ -71,7 +72,7 @@ How long an attack runs and when it ends early:
 
 ### Connection counts
 
-The lever for the slow/hold and flood families. A single `127.0.0.1` reaches only ~28k ephemeral ports, so lower these on a small host:
+The lever for the slow/hold and flood families. Every connection goes to one `127.0.0.1` port, so the ephemeral port range caps them: the runner widens it to `1024-65535`, about 64k ports, enough for 32,768 held connections and the liveness probe beside them. With `SKIP_TUNE=true` the kernel's default range gives 28,232. Keep these below that: past it connections fail, and when the probe shares the attacked port it can't connect either, so a healthy server reads as down. Lower them on a small host too:
 
 | Variable | Default | Surface |
 |---|---|---|

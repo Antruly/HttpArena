@@ -1,0 +1,90 @@
+{
+  "framework": "barejs-uws",
+  "dir": "barejs-uws",
+  "suites": {
+    "h1": {
+      "tool": "http11probe",
+      "version": "d50d818",
+      "passed": 156,
+      "total": 159,
+      "warnings": 17,
+      "failed": [
+        {
+          "id": "COMP-OPTIONS-STAR",
+          "test": "OPTIONS * is the only valid asterisk-form request",
+          "expected": "2xx or 405; close/timeout = warn",
+          "got": "400, connection left open",
+          "rfc": "RFC 9112 \u00a73.2.4",
+          "level": "Must"
+        },
+        {
+          "id": "COMP-HTTP10-DEFAULT-CLOSE",
+          "test": "HTTP/1.0 without keep-alive \u2014 server should close connection after response",
+          "expected": "2xx + close",
+          "got": "400, connection closed",
+          "rfc": "RFC 9112 \u00a79.3",
+          "level": "Should"
+        },
+        {
+          "id": "COMP-UNKNOWN-METHOD",
+          "test": "Unrecognized method should be rejected with 501 or 405",
+          "expected": "501/405/400 or close",
+          "got": "404, connection left open",
+          "rfc": "RFC 9110 \u00a79.1",
+          "level": "Should"
+        }
+      ]
+    },
+    "ws": {
+      "tool": "autobahn-testsuite",
+      "version": "25.10.1",
+      "passed": 237,
+      "total": 244,
+      "non_strict": 11,
+      "failed": [
+        {
+          "id": "1.1.6",
+          "test": "Send text message message with payload of length 65535.",
+          "expected": "Receive echo'ed text message (with payload as sent). Clean close with normal code.",
+          "got": "Actual events differ from any expected. / close: The connection was failed by the wrong endpoint"
+        },
+        {
+          "id": "1.1.7",
+          "test": "Send text message message with payload of length 65536.",
+          "expected": "Receive echo'ed text message (with payload as sent). Clean close with normal code.",
+          "got": "Actual events differ from any expected. / close: The connection was failed by the wrong endpoint"
+        },
+        {
+          "id": "1.1.8",
+          "test": "Send text message message with payload of length 65536. Sent out data in chops of 997 octets.",
+          "expected": "Receive echo'ed text message (with payload as sent). Clean close with normal code.",
+          "got": "Actual events differ from any expected. / close: The connection was failed by the wrong endpoint"
+        },
+        {
+          "id": "1.2.6",
+          "test": "Send binary message message with payload of length 65535.",
+          "expected": "Receive echo'ed binary message (with payload as sent). Clean close with normal code.",
+          "got": "Actual events differ from any expected. / close: The connection was failed by the wrong endpoint"
+        },
+        {
+          "id": "1.2.7",
+          "test": "Send binary message message with payload of length 65536.",
+          "expected": "Receive echo'ed binary message (with payload as sent). Clean close with normal code.",
+          "got": "Actual events differ from any expected. / close: The connection was failed by the wrong endpoint"
+        },
+        {
+          "id": "1.2.8",
+          "test": "Send binary message message with payload of length 65536. Sent out data in chops of 997 octets.",
+          "expected": "Receive echo'ed binary message (with payload as sent). Clean close with normal code.",
+          "got": "Actual events differ from any expected. / close: The connection was failed by the wrong endpoint"
+        },
+        {
+          "id": "10.1.1",
+          "test": "Send text message with payload of length 65536 auto-fragmented with <b>autoFragmentSize = 1300</b>.",
+          "expected": "Receive echo'ed text message (with payload as sent and transmitted frame counts as expected). Clean close with normal code.",
+          "got": "Actual events differ from any expected. / close: The connection was failed by the wrong endpoint"
+        }
+      ]
+    }
+  }
+}

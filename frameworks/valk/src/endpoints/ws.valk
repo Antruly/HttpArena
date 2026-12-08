@@ -1,0 +1,8 @@
+use valk.http
+
++ fn ws_echo(ctx: &RouteCtx) {
+    ctx.res.send_websocket_events(ctx.req, fn(ws: http.WebSocket, msg: &http.WebSocketMessageView) {
+        if msg.is_text : ws.write(msg.data) ! {}
+        else : ws.write_binary(msg.data) ! {}
+    })
+}

@@ -1,0 +1,29 @@
+{
+  "display_name": "Galay",
+  "language": "C++",
+  "type": "emerging",
+  "mode": "standard",
+  "completeness": {
+    "routing": true,
+    "middleware": false,
+    "request": true,
+    "response": true
+  },
+  "engine": "galay-kernel",
+  "description": "C++23 coroutine HTTP/1.1 & HTTPS server using Galay's io_uring/epoll backend on Linux, built-in routing, and request/response APIs.",
+  "repo": "https://github.com/gzj-creator/galay",
+  "enabled": true,
+  "tests": [
+    "baseline",
+    "limited-conn",
+    "async",
+    "connections-1m",
+    "connections-1m-tls",
+    "latency-10k",
+    "latency-1m",
+    "json-comp",
+    "json-tls",
+    "8gbit"
+  ],
+  "maintainers": ["gzj-creator"]
+}

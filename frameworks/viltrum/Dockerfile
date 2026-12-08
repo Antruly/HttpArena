@@ -1,7 +1,7 @@
 FROM debian:bookworm-slim AS build
 
 RUN apt-get -qq update && \
-    apt-get -qy install --no-install-recommends ca-certificates curl unzip git gcc libc6-dev && \
+    apt-get -qy install --no-install-recommends ca-certificates curl unzip git gcc libc6-dev libpq-dev && \
     rm -rf /var/lib/apt/lists/*
 
 # V 0.5.2 release (the version viltrum's CI pins) and viltrum at a release tag.
@@ -9,14 +9,17 @@ RUN curl -fsSL -o /tmp/v.zip https://github.com/vlang/v/releases/download/0.5.2/
     unzip -q /tmp/v.zip -d /opt && rm /tmp/v.zip
 ENV PATH=/opt/v:$PATH
 
-ARG VILTRUM_REF=v1.18.6
+ARG VILTRUM_REF=v2.1.0
 RUN git clone --depth 1 --branch ${VILTRUM_REF} https://github.com/Tuntii/viltrum /root/.vmodules/viltrum
 
 WORKDIR /app
-COPY main.v pg.v fortunes.html ./
+COPY main.v pg.v grpc.v fortunes.html ./
 RUN v -cc gcc -prod -o server .
 
 FROM debian:bookworm-slim
+# libpq for V's Postgres driver (db.pg): async-db and fortunes
+RUN apt-get -qq update && apt-get -qy install --no-install-recommends libpq5 && \
+    rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/server /server
-EXPOSE 8080 8081 8082 8443 9000
+EXPOSE 8080 8081 8082 8443 8443/udp 9000
 CMD ["/server"]

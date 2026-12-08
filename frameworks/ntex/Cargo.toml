@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.97"
 
 [dependencies]
+atoi = "3.1.1"
 deadpool = { version = "0.13", default-features = false, features = ["unmanaged"] }
 mimalloc = { version = "0.1", default-features = false, features = ["v2"] }
 ntex = { version = "4.12", default-features = false, features = ["compress", "rustls", "serde"] }
@@ -25,5 +26,5 @@ rcgen = "0.14"
 [profile.release]
 opt-level = 3
 codegen-units = 1
-lto = "thin"
+lto = "fat"
 panic = "abort"

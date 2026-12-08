@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchmark queue – HttpArena</title>
+<meta name="description" content="The live queue of HttpArena's benchmark runs: what is on the bench host now, what runs next, and when each pull request's benchmark is estimated to start.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta property="og:title" content="Benchmark queue – HttpArena">
+<meta property="og:description" content="What is on HttpArena's bench host now, what runs next, and when each pull request's benchmark is estimated to start.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://http-arena-queue.genhttp.run/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/saira-sc-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/dseg7.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+<script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<header class="top">
+  <a class="brand-name" href="https://http-arena.com/" aria-label="HttpArena home"><svg class="brand-ico" viewBox="0 0 28 28" aria-hidden="true"><rect class="bi-fr" x="1.75" y="1.75" width="24.5" height="24.5" rx="5"/><rect x="5.5" y="5.4" width="17" height="4.6" rx="1.2"/><rect x="5.5" y="11.7" width="17" height="4.6" rx="1.2"/><rect x="5.5" y="18" width="17" height="4.6" rx="1.2"/><circle class="bi-led" cx="19.3" cy="7.7" r="1.3"/><circle class="bi-led" cx="19.3" cy="14" r="1.3"/><circle class="bi-led a" cx="19.3" cy="20.3" r="1.3"/></svg><span><b>Http</b>Arena</span></a>
+  <nav class="top-nav" aria-label="Site">
+    <a class="tn" href="https://http-arena.com/"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M4 9h16M4 15h16"/></svg><span>Racks</span></a>
+    <a class="tn" href="https://http-arena.com/frameworks/"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Frameworks</span></a>
+    <a class="tn" href="https://http-arena.com/compare/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13"/><path d="m14 5 3 3-3 3"/><path d="M20 16H7"/><path d="m10 13-3 3 3 3"/></svg><span>Compare</span></a>
+    <a class="tn" href="https://http-arena.com/docs/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>Knowledge Base</span></a>
+    <a class="tn" href="https://timeline.http-arena.com/"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Timeline</span></a>
+    <a class="tn" href="./" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"/><path d="m17 15 3 3-3 3"/></svg><span>Queue</span></a>
+  </nav>
+  <div class="top-end">
+    <span class="live" id="live" role="status"><i class="led"></i><span>Connecting</span></span>
+    <button class="icon-btn" id="key" title="Maintainer controls" aria-label="Maintainer controls" aria-expanded="false" aria-controls="admin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m10.85 12.15 8.65-8.65M18 5l2 2M15 8l2 2"/></svg></button>
+    <button class="icon-btn" id="theme" title="Toggle theme" aria-label="Toggle light / dark theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></svg></button>
+  </div>
+</header>
+
+<section class="admin" id="admin" aria-label="Maintainer controls" hidden>
+  <form class="admin-row" id="unlock">
+    <label class="field">Queue key <input id="key-input" type="password" autocomplete="off" spellcheck="false" required></label>
+    <label class="check"><input id="key-remember" type="checkbox"> Remember on this device</label>
+    <button class="btn" type="submit">Unlock</button>
+    <span class="admin-msg" id="unlock-msg" role="status"></span>
+  </form>
+  <div class="admin-row" id="unlocked" hidden>
+    <span class="tag"><i class="led g"></i>Maintainer controls on</span>
+    <form class="admin-row" id="wl">
+      <label class="field">No limit for <input id="wl-input" type="text" placeholder="MDA2AV, …" autocomplete="off" spellcheck="false"></label>
+      <button class="btn" type="submit">Save</button>
+      <span class="admin-msg" id="wl-msg" role="status"></span>
+    </form>
+    <button class="btn ghost" type="button" id="lock">Lock</button>
+  </div>
+</section>
+
+<main class="wrap">
+  <section class="placard phead">
+    <i class="screw" aria-hidden="true"></i><i class="screw" aria-hidden="true"></i><i class="screw" aria-hidden="true"></i><i class="screw" aria-hidden="true"></i>
+    <div class="cat">Bench host · live</div>
+    <h1>Benchmark queue</h1>
+    <p>Every benchmark, compliance and resilience run asked for on a pull request joins this queue the moment it is posted, and waits here for HttpArena's one bench host.
+      This page shows what is running, the order of everything behind it, and when each run is estimated to start; it updates by itself.
+      <a href="#rules">How the order is decided</a>.</p>
+  </section>
+
+  <section class="console" aria-label="Bench host status">
+    <div class="module" id="m-runner">
+      <div class="m-h">Runner</div>
+      <div class="m-state"><i class="led" id="runner-led"></i><b id="runner-state">—</b></div>
+      <div class="m-sub" id="runner-sub">&nbsp;</div>
+    </div>
+    <div class="module">
+      <div class="m-h">Current run ends in</div>
+      <div class="lcd"><b id="lcd-left" data-g="88:88:88">--:--</b></div>
+      <div class="m-sub" id="left-sub">&nbsp;</div>
+    </div>
+    <div class="module">
+      <div class="m-h">In the queue</div>
+      <div class="lcd"><b id="lcd-queued" data-g="888">--</b></div>
+      <div class="m-sub" id="queued-sub">&nbsp;</div>
+    </div>
+    <div class="module">
+      <div class="m-h">Last 24 hours</div>
+      <div class="lcd"><b id="lcd-busy" data-g="888">--</b><span class="unit">%</span></div>
+      <div class="m-sub" id="busy-sub">&nbsp;</div>
+    </div>
+  </section>
+
+  <section class="bay" id="now" aria-live="polite">
+    <div class="bay-h"><span class="tag">On the bench host</span></div>
+    <div class="bay-body" id="now-body"><p class="empty">Loading the queue…</p></div>
+  </section>
+
+  <div class="finder">
+    <label class="find" for="find">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="find" type="search" placeholder="Find a pull request, a GitHub user or an entry" autocomplete="off" spellcheck="false">
+    </label>
+    <span class="find-note" id="find-note"></span>
+  </div>
+
+  <section class="sect" id="next">
+    <h2><span>Up next</span><small id="next-sum"></small></h2>
+    <ol class="jobs" id="queue"></ol>
+  </section>
+
+  <div class="cols">
+    <section class="sect" id="share">
+      <h2><span>Fair share</span><small>bench host hours in the last 7 days</small></h2>
+      <p class="hint">Hours count less as they age (half every <span data-rule="half">2 days</span>). The more of them you have, the later your next run is placed.</p>
+      <ul class="share" id="share-list"></ul>
+    </section>
+
+    <section class="sect" id="rules">
+      <h2><span>How the order is decided</span></h2>
+      <ol class="rules">
+        <li><b>Posted, queued.</b> A request joins the queue as soon as it is commented on the pull request. The commit at that moment is the one measured, even if the branch moves on before it runs.</li>
+        <li><b>Then by request time,</b> earliest first, adjusted two ways:
+          <ul>
+            <li><span class="chip c-tier">priority</span> A run whose entries are all <b>flagship</b> or <b>emerging</b> is placed as if it were asked for <b data-rule="credit">4 hours</b> earlier.</li>
+            <li><span class="chip c-share">fair share</span> For <b>benchmark</b> requests, each hour of the bench host its requester's benchmarks used lately places it <b data-rule="penalty">1 hour</b> later, as do their own benchmarks already ahead of it in the queue. The more you ask, the longer your next run waits; somebody else's run goes in between.</li>
+          </ul>
+        </li>
+        <li><b>No limit</b> for compliance and resilience requests, and for <span data-rule="whitelist">MDA2AV</span>.</li>
+        <li><b>Maintainers</b> holding the queue key can move a run up or down, pin it to the front, take away its fair-share wait, or cancel it.</li>
+        <li><b>Times are estimates,</b> the sum of what each test took for that entry on its last runs (or across all entries, for a new one), with the cool-downs between tests and runs. A run over its estimate pushes everything behind it.</li>
+        <li><b>A new request for the same run</b> replaces the older one still waiting.</li>
+      </ol>
+    </section>
+  </div>
+
+  <section class="sect" id="recent">
+    <h2><span>Recently finished</span><small id="recent-sum"></small></h2>
+    <div class="table-wrap">
+      <table class="recent">
+        <thead><tr><th>Result</th><th>Pull request</th><th>Asked by</th><th class="n">Took</th><th class="n">Estimate</th><th>Finished</th><th></th></tr></thead>
+        <tbody id="recent-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <noscript><p class="empty">This page shows the queue live with JavaScript. Without it, <a href="api/queue">api/queue</a> has the same data as JSON.</p></noscript>
+</main>
+
+<footer class="foot">
+  <span><a href="https://http-arena.com/">HttpArena</a> · <a href="https://github.com/http-arena/HttpArena">GitHub</a> · <a href="api/queue">api/queue</a></span>
+  <span><a href="https://genhttp.dev/" rel="nofollow">Made with GenHTTP Lambda</a></span>
+</footer>
+
+<div class="toast" id="toast" role="alert" hidden></div>
+
+<script src="app.js" type="module"></script>
+</body>
+</html>

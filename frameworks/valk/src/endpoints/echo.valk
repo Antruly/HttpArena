@@ -1,0 +1,3 @@
++ fn echo_body(ctx: &RouteCtx) {
+    ctx.res.send(ctx.req.body, 200, "application/octet-stream")
+}

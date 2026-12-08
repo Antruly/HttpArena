@@ -18,6 +18,8 @@
     "pipelined",
     "async",
     "limited-conn",
+    "connections-1m",
+    "connections-1m-tls",
     "json-tls",
     "8gbit",
     "static-tls",
@@ -33,5 +35,7 @@
     "async-db",
     "fortunes"
   ],
+  "spec": ["h1", "h2", "h3"],
+  "resilience": true,
   "maintainers": ["justinGrosvenor"]
 }

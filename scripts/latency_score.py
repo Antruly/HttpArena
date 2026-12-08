@@ -109,6 +109,18 @@ HELD = frozenset({"connections-1m", "connections-1m-tls", "connections-5m"})
 H_CPU, H_MEM, H_P50, H_P99 = 0.25, 0.25, 0.25, 0.25
 HELD_DECADES = 3.0   # p50 and p99: a third of the term per decade above the best
 
+# The step ramps among them (tools/gcannon.sh): the fleet grows to the ceiling until
+# a step's connections fail, and the row is the last step that passed. The score is
+# the held-connection one taken at that step, times the share of the ceiling it held:
+#   - memory per connection held, not the peak, so a run that stopped early is not
+#     the cheapest by holding less;
+#   - the rate factor against what that step offered (its connections at one request
+#     every four seconds), not the ceiling's rate, which the share already charges;
+#   - the bests from the rows that held the whole ceiling, when any did: a row that
+#     stopped at 300K, with its lighter load, would otherwise set the field's p99.
+# Keep in step with LAT_RAMP and latBuild() in site/leaderboard/index.html.
+RAMPED = {"connections-1m": 1_000_000, "connections-1m-tls": 1_000_000}
+
 
 def to_us(value) -> float | None:
     """'173.0us' / '1.5ms' / '2s' -> microseconds. None when unparseable."""
@@ -171,6 +183,33 @@ def score_rows(rows: list[dict], profile: str = DEFAULT_PROFILE) -> list[dict]:
         vals = [r[key] for r in rows if r.get(key)]
         return min(vals) if vals else None
 
+    if profile in RAMPED:
+        ceiling = RAMPED[profile]
+        for r in rows:
+            reached = r.get("reached") or 0
+            r["reach"] = _clamp(reached / ceiling) if reached > 0 else 0.0
+            r["memPerConn"] = (r["mem"] / reached) if (r.get("mem") and reached > 0) else None
+        whole = [r for r in rows if r["reach"] >= 0.999] or rows
+
+        def best_whole(key):
+            vals = [r[key] for r in whole if r.get(key)]
+            return min(vals) if vals else None
+
+        b_cpu, b_mpc = best_whole("cpu"), best_whole("memPerConn")
+        b_p50, b_p99 = best_whole("p50"), best_whole("p99")
+        for r in rows:
+            reach = r["reach"]
+            rf = rate_factor(r.get("rps") or 0, FULL_RATE[profile] * reach) if reach > 0 else 0.0
+            cpu_s = linear_score(r.get("cpu"), b_cpu)
+            mem_s = linear_score(r.get("memPerConn"), b_mpc)
+            p50_s = decade_score(r.get("p50"), b_p50, HELD_DECADES)
+            p99_s = decade_score(r.get("p99"), b_p99, HELD_DECADES)
+            r["rateFactor"] = rf
+            r["cpuScore"], r["memScore"] = cpu_s, mem_s
+            r["p50Score"], r["p99Score"] = p50_s, p99_s
+            r["score"] = 100.0 * reach * rf * (H_CPU * cpu_s + H_MEM * mem_s + H_P50 * p50_s + H_P99 * p99_s)
+        return rows
+
     if profile in HELD:
         b_cpu, b_mem = best_of("cpu"), best_of("mem")
         b_p50, b_p99 = best_of("p50"), best_of("p99")
@@ -196,6 +235,19 @@ def score_rows(rows: list[dict], profile: str = DEFAULT_PROFILE) -> list[dict]:
         r["cpuScore"], r["p99Score"], r["meanScore"] = cpu_s, p99_s, mean_s
         r["score"] = 100.0 * rf * (W_CPU * cpu_s + W_P99 * p99_s + W_MEAN * mean_s)
     return rows
+
+
+def reached_of(row: dict) -> float:
+    """How many connections a published row held: a step ramp's connections_reached,
+    else what a fixed fleet had open through its window (rows saved before the ramp)."""
+    for key in ("connections_reached", "connections_open"):
+        v = row.get(key)
+        if v is not None:
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                return 0.0
+    return 0.0
 
 
 def _kv(path: Path) -> dict:
@@ -235,6 +287,8 @@ def pick(dirpath: str, profile: str = DEFAULT_PROFILE) -> int | None:
             # the run's peak memory (benchmark.sh writes stats_mem per run).
             "p50": to_us(kv.get("p50_lat")),
             "mem": to_mib(meta.get("stats_mem")),
+            # The step ramps: how far the run got, which the score multiplies by.
+            "reached": float(kv.get("connections_reached") or 0),
         })
     if not rows:
         return None
@@ -262,6 +316,7 @@ def table(results_dir: Path, profile: str = DEFAULT_PROFILE) -> None:
                 "mean": to_us(r.get("avg_latency")),
                 "p50": to_us(r.get("p50_latency")),
                 "mem": to_mib(r.get("memory")),
+                "reached": reached_of(r),
             })
     if not rows:
         print(f"no {profile} results found", file=sys.stderr)
@@ -269,11 +324,12 @@ def table(results_dir: Path, profile: str = DEFAULT_PROFILE) -> None:
     score_rows(rows, profile)
     rows.sort(key=lambda r: -r["score"])
     if profile in HELD:
-        print("%-24s %7s %7s %9s %10s %11s %11s" %
-              ("framework", "score", "rate", "us/req", "mem MiB", "p50", "p99"))
+        print("%-24s %7s %9s %7s %9s %10s %11s %11s" %
+              ("framework", "score", "held", "rate", "us/req", "mem MiB", "p50", "p99"))
         for r in rows:
-            print("%-24s %7.1f %7.3f %9s %10s %11s %11s" % (
-                r["fw"], r["score"], r["rateFactor"],
+            print("%-24s %7.1f %9s %7.3f %9s %10s %11s %11s" % (
+                r["fw"], r["score"], f"{r['reached']:.0f}" if r.get("reached") else "-",
+                r["rateFactor"],
                 "-" if r["cpu"] is None else f"{r['cpu']:.1f}",
                 "-" if r["mem"] is None else f"{r['mem']:.0f}",
                 "-" if r["p50"] is None else f"{r['p50']:.0f}",

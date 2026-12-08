@@ -110,8 +110,8 @@ function buildApp() {
   const renderFortunes = Handlebars.compile(fortunesSource);
   const RUNTIME_FORTUNE = "Additional fortune added at request time.";
 
-  // Built-in BareJS static file handler (etag + disk validation per request)
-  const bareStatic = staticFile("/data/static", { etag: false });
+  // Built-in BareJS static file handler (disk validation per request, no URL rewrite allocation)
+  const bareStatic = staticFile("/data", { etag: false, cacheMetadata: false });
 
   const serveStatic = async (ctx: Context) => {
     const name = ctx.params.name || "";
@@ -133,17 +133,9 @@ function buildApp() {
       }
     }
 
-    // Rewrite path prefix /static/foo -> /foo for BareJS staticFile("/data/static")
-    const origUrl = ctx.req.url;
-    const idx = origUrl.indexOf("/static/");
-    if (idx !== -1) {
-      const rewritten = origUrl.slice(0, idx) + origUrl.slice(idx + 7);
-      ctx.req = new Request(rewritten, ctx.req);
-    }
-    const res = await bareStatic(ctx, () =>
+    return bareStatic(ctx, () =>
       new Response("Not Found", { status: 404, headers: { "content-type": "text/plain" } }),
     );
-    return res;
   };
 
   const jsonHandler = (ctx: Context) => {
@@ -209,7 +201,7 @@ function buildApp() {
   // Built-in BareJS compression middleware scoped to /json/:count
   app.get(
     "/json/:count",
-    compress({ encodings: ["br", "gzip"], level: 4 }),
+    compress({ encodings: ["gzip", "br"], level: 1 }),
     jsonHandler,
   );
 

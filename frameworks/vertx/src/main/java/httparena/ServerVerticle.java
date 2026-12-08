@@ -114,19 +114,21 @@ public class ServerVerticle extends VerticleBase {
                 .setReusePort(true)
                 .setCompressionSupported(true);
 
-        Future<?> plain = vertx.createHttpServer(options).requestHandler(router).listen();
-
         HttpServerOptions h2c = new HttpServerOptions()
                 .setHost("0.0.0.0")
                 .setPort(8082)
                 .setReusePort(true)
                 .setHttp2ClearTextEnabled(true);
-        Future<?> cleartext = vertx.createHttpServer(h2c).requestHandler(router).listen();
 
-        // json-tls and static-tls on 8081, the same router behind TLS. ALPN is off: the
-        // two profiles want HTTP/1.1 negotiated and no h2 offered. The harness only mounts
-        // /certs for the TLS profiles. OpenSSL (BoringSSL through netty-tcnative) rather than
-        // the JDK's SSLEngine, which Vert.x falls back to when no engine is set.
+        // json-tls, static-tls, 8gbit and connections-1m-tls on 8081, the same router behind
+        // TLS. ALPN is off: those profiles want HTTP/1.1 negotiated and no h2 offered.
+        // OpenSSL (BoringSSL through netty-tcnative) rather than the JDK's SSLEngine, which
+        // Vert.x falls back to when no engine is set.
+        //
+        // 8081 is bound before 8080 and 8082. Building the TLS context makes it the slowest
+        // listener to come up, and the harness waits on 8080 alone for connections-1m-tls
+        // before it connects to 8081, so 8080 answering has to mean 8081 is up as well.
+        Future<?> tlsReady = Future.succeededFuture();
         if (new File(CERT).isFile() && new File(KEY).isFile()) {
             HttpServerOptions tls = new HttpServerOptions()
                     .setHost("0.0.0.0")
@@ -137,9 +139,11 @@ public class ServerVerticle extends VerticleBase {
                     .setUseAlpn(false)
                     .setSslEngineOptions(new OpenSSLEngineOptions())
                     .setKeyCertOptions(new PemKeyCertOptions().setCertPath(CERT).setKeyPath(KEY));
-            return Future.all(plain, cleartext, vertx.createHttpServer(tls).requestHandler(router).listen());
+            tlsReady = vertx.createHttpServer(tls).requestHandler(router).listen();
         }
-        return Future.all(plain, cleartext);
+        return tlsReady.compose(v -> Future.all(
+                vertx.createHttpServer(options).requestHandler(router).listen(),
+                vertx.createHttpServer(h2c).requestHandler(router).listen()));
     }
 
     private void text(RoutingContext ctx, String body) {

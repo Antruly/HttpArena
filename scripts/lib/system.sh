@@ -3,13 +3,12 @@
 # that affects measurement stability lives here.
 #
 # Usage:
-#   system_tune      # apply all settings
-#   system_restore   # revert per-run state (loopback MTU) on EXIT trap
+#   system_tune           # apply all settings
+#   system_tune_governor  # only the CPU governor  } the parts of system_tune a
+#   system_tune_sockets   # only the socket limits } host keeps until it reboots
+#   system_restore        # revert per-run state (loopback MTU) on EXIT trap
 
-# Apply system tuning. Safe to call multiple times.
-system_tune() {
-    info "tuning host for benchmark runs"
-
+system_tune_governor() {
     # CPU governor → performance. Intentionally NOT reverted afterwards (see
     # system_restore): this is a dedicated bench host, and the old
     # revert-to-powersave was drifting the box off performance between runs.
@@ -26,7 +25,12 @@ system_tune() {
             sudo sh -c "echo performance > $g" 2>/dev/null || true
         done
     fi
+}
 
+# Like the governor, these are never reverted, so they last only until the host
+# reboots: a script that needs them calls this itself rather than counting on a
+# benchmark having run since boot (resilience.sh does).
+system_tune_sockets() {
     info "setting kernel socket limits"
     sudo sysctl -w net.core.somaxconn=65535          >/dev/null 2>&1 || warn "somaxconn"
     sudo sysctl -w net.ipv4.tcp_max_syn_backlog=65535 >/dev/null 2>&1 || true
@@ -59,6 +63,13 @@ system_tune() {
     # 5432 for the Redis and Postgres sidecars.
     sudo sysctl -w net.ipv4.ip_local_reserved_ports='5432,6379,8080,8081,8082,8443,9090' \
         >/dev/null 2>&1 || warn "ip_local_reserved_ports"
+}
+
+# Apply system tuning. Safe to call multiple times.
+system_tune() {
+    info "tuning host for benchmark runs"
+    system_tune_governor
+    system_tune_sockets
 
     info "setting UDP buffer sizes for QUIC"
     sudo sysctl -w net.core.rmem_max=7500000 >/dev/null 2>&1 || true
@@ -108,10 +119,10 @@ _raise_sysctl() {
 #                               ceiling on RLIMIT_NOFILE. Five million sockets
 #                               in one server, and five million more in one
 #                               gcannon, need 8M (CONN5M_NOFILE) to be allowed
-#   vm.max_map_count            zrk (connections-1m) maps a stack plus a
-#                               guard per coroutine: ~4 maps a connection,
-#                               ~125K for one process's 31,250, against a
-#                               65,530 default
+#   vm.max_map_count            a server that maps a stack plus a guard per
+#                               coroutine or green thread keeps ~4 maps a
+#                               connection: millions at a million connections,
+#                               against a 65,530 default
 #   net.netfilter.nf_conntrack_max
 #                               docker's rules switch conntrack on for the
 #                               host, loopback included, and a full table drops

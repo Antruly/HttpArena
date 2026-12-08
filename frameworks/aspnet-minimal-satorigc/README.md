@@ -20,6 +20,7 @@ Minimal ASP.NET Core HTTP server using .NET 11 with Kestrel, minimal API routing
 | `/json/{count}`    | GET    | Returns `count` items from the preloaded dataset; honors `Accept-Encoding: gzip/br/deflate` for the `json-comp` profile |
 | `/async-db`        | GET    | Postgres range query: `SELECT ... WHERE price BETWEEN $min AND $max LIMIT $limit`                                       |
 | `/echo`            | POST   | Returns the request body back verbatim                                                                                  |
+| `/spec`, `/spec/headers` | GET, HEAD, OPTIONS, POST | The compliance route ([contract](https://http-arena.com/docs/test-profiles/compliance/)) for the h1 and h2 suites, on :8080, :8082 and :8443 |
 | `/crud/items`      | GET    | Paginated list by category with two queries (data + count)                                                              |
 | `/crud/items/{id}` | GET    | Single item read with `IMemoryCache` (1s TTL), returns `X-Cache: HIT/MISS`                                              |
 | `/crud/items`      | POST   | Create item via INSERT with ON CONFLICT upsert, returns 201                                                             |

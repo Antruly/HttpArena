@@ -14,6 +14,7 @@
   "repo": "https://github.com/HBartosch/Effinitive",
   "enabled": true,
   "tls_check": true,
+  "spec": ["h2", "h3", "ws"],
   "tests": [
     "baseline", "latency-1m", "latency-10k",
     "pipelined",

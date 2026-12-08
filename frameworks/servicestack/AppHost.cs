@@ -30,6 +30,12 @@ public class AppHost() : AppHostBase("ServiceStack.Benchmark", typeof(AppHost).A
             EnableAutoHtmlResponses = false,
             EnableFeatures = Feature.All.Remove(Feature.Html | Feature.Metadata),
         });
+
+        // Endpoint routing maps only the verbs listed here (GET, POST, PUT, DELETE and PATCH
+        // out of the box), whatever a [Route] declares. /spec answers HEAD and OPTIONS too.
+        // Configure() runs before the endpoints are registered.
+        EndpointVerbs[HttpMethods.Head] = [HttpMethods.Head];
+        EndpointVerbs[HttpMethods.Options] = [HttpMethods.Options];
     }
     
 }

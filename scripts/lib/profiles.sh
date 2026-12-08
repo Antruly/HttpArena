@@ -97,23 +97,28 @@ declare -A PROFILES=(
     # Not zrk: even 3.0.2 keeps ~41 KiB per connection, ~200 GiB for five
     # million. gcannon holds one in ~3.3 KiB.
     [connections-5m]="1|0|0-31,64-95|5000000|connections-5m"
-    # connections-5m over TLS 1.3 on the h1 TLS port (8081), at a million
-    # connections and 250K req/s - still one request per connection every four
-    # seconds - over 127.0.0.1-.32: every connection handshakes once, then
-    # carries its requests encrypted. gcannon hands each session to kernel TLS
-    # after the handshake, so its side costs what a plaintext connection does
-    # plus the kernel's record state; what the server keeps per TLS session is
-    # the point. A million for now: five million over TLS was still connecting
-    # 7.7 min into its first run. Needs gcannon >= 0.8.4, which paces the
-    # handshakes to the server (MDA2AV/gcannon#33).
+    # CON-1M-TLS: CON-1M (below) over TLS 1.3 on the h1 TLS port (8081): every
+    # connection handshakes once, then carries its requests encrypted. gcannon
+    # hands each session to kernel TLS after the handshake, so its side costs
+    # what a plaintext connection does plus the kernel's record state; what the
+    # server keeps per TLS session is the point. gcannon paces the handshakes to
+    # the server: a --connect-limit slot is held until its handshake is done.
     [connections-1m-tls]="1|0|0-31,64-95|1000000|connections-1m-tls"
-    # CON-1M: a million connections at 250K req/s with zrk 3.0.2 as the generator
-    # (run next to gcannon, it found gcannon 0.8.0's --rate bursts, MDA2AV/gcannon#30).
-    # Scored, like CON-1M-TLS (latency_score.HELD); CON-5M is reference-only and
-    # runs only for the entries on scripts/connections-5m-allowlist.json.
-    # zrk takes one URL, so tools/zrk.sh runs one process per loopback address
-    # (scripts/zrk_fanout.py) and merges their histograms. It stays at a
-    # million: zrk's ~41 KiB per connection rules out five.
+    # CON-1M: how many keep-alive connections a server holds, up to a million.
+    # gcannon's step ramp (tools/gcannon.sh) opens 1,024 connections, then 100K
+    # more a step, each connection sending the baseline GET once every four
+    # seconds (250K req/s at the million), and measures every step for 10 s once
+    # its new connections are up. The run stops at the first step whose
+    # connections fail - not set up in time, closed by the server, errored, or
+    # left unanswered - or whose p99 goes over 1 s (CONN_RAMP_P99), after up to
+    # three windows (CONN_RAMP_TRIES; the million always takes three), and the
+    # entry is scored on how many it held, times what
+    # holding them cost at that step (latency_score.RAMPED): CPU per request,
+    # memory per connection, p50 and p99. The million is the ceiling, the last
+    # step. Spread over 127.0.0.1-.32, 31,250 to an address; scripts/conn_hold.py
+    # owns everything around the load. Needs gcannon >= 0.12.0 (--ramp-p99 with
+    # --rate, --ramp-tries). CON-5M is reference-only and runs only for the entries on
+    # scripts/connections-5m-allowlist.json.
     [connections-1m]="1|0|0-31,64-95|1000000|connections-1m"
     [json-comp]="1|0|0-31,64-95|4096,16384|json-compressed"
     [json-tls]="1|0|0-31,64-95|4096|json-tls"
@@ -216,7 +221,7 @@ endpoint_tool() {
         # wrk (lua script rotation)
         static-tls|json-tls)                 echo "wrk" ;;
         # zrk — the only paced generator; holds a fixed offered rate
-        latency-1m|latency-10k|8gbit|connections-1m)  echo "zrk" ;;
+        latency-1m|latency-10k|8gbit)       echo "zrk" ;;
         # h2load for all HTTP/2 variants (TLS via ALPN + h2c prior-knowledge)
         h2|static-h2|h2c|json-h2c|gateway-64|grpc|grpc-tls|production-stack)  echo "h2load" ;;
         # h2load built with ngtcp2 for HTTP/3

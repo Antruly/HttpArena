@@ -1,0 +1,2 @@
+[0.017s][warning][os] NUMA support disabled: Failed to initialize libnuma
+2026-12-05 20:56:12,347 WARN  [io.quarkus.vertx.core.runtime.VertxCoreRecorder] (main) Native transport was requested but no native transport dependency was found. Add io.netty:netty-transport-native-epoll (Linux) or io.netty:netty-transport-native-kqueue (macOS) to your project. See the Native Transport Reference guide for details.

@@ -13,12 +13,11 @@ ntex 4 on its native runtime.
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/baseline11` | GET | Sums query parameter values |
-| `/baseline11` | POST | Sums query parameters + request body |
-| `/baseline2` | GET | Sums query parameter values |
+| `/baseline11` | GET | Sums the `a` and `b` query parameters |
+| `/baseline11` | POST | Sums the `a` and `b` query parameters + request body |
 | `/pipeline` | GET | Returns `ok` |
 | `/delay/{ms}` | GET | Asynchronously waits `ms` milliseconds and returns the delay |
-| `/json/{count}?m=N` | GET | First `count` dataset items with `total = price * quantity * m` |
+| `/json/{count}?m=N` | GET | First `count` dataset items with `total = price * quantity * m` (`m` defaults to 1) |
 | `/echo` | POST | Returns the request body back verbatim |
 | `/static/{name}` | GET | Serves `/data/static/{name}` from disk, preferring a `.br`/`.gz` sibling |
 | `/async-db?min=&max=&limit=` | GET | Items with `price` in range from Postgres, up to `limit` (1-50) |
@@ -41,7 +40,9 @@ by the `ntex-h2` entry.
   thread. The server is assembled with `ntex::server::build()` because
   `web::HttpServer` serves one app on every listener, and only 8080
   compresses JSON
-- Timer resolution is 1 ms instead of the default 16 ms
+- `/delay` waits with `ntex::time::sleep_precise`, on ntex's precise timer
+  wheel, which fires within 1 ms of the deadline; every other timer keeps the
+  default 16 ms resolution
 - On Linux the native runtime selects io-uring when available and falls back to
   polling; other Unix platforms use polling
 - Routing and extraction through `ntex::web` resources and the `Query`, `Path`,
@@ -81,5 +82,5 @@ by the `ntex-h2` entry.
   Database errors return `500` in the same cases as `/async-db`
 - A missing `/certs` leaves the TLS listeners down instead of aborting startup:
   `validate.sh` mounts the directory only for entries subscribed to a TLS test
-- Docker release builds use `target-cpu=native` and ThinLTO, together with the
-  manifest's `opt-level=3` and `codegen-units=1`.
+- Release builds use fat LTO, `opt-level=3` and `codegen-units=1` from the
+  manifest; Docker builds add `target-cpu=native`.

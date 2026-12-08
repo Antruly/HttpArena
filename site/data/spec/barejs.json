@@ -218,9 +218,15 @@
     "h2": {
       "tool": "h2spec",
       "version": "2.6.0",
-      "passed": 144,
+      "passed": 142,
       "total": 146,
       "failed": [
+        {
+          "id": "generic/3.8/1",
+          "test": "Sends a GOAWAY frame",
+          "expected": "Connection closed or PING Frame (length:8, flags:0x01, stream_id:0, opaque_data:h2spec\\x00\\x00)",
+          "got": "Error: read tcp 127.0.0.1:26028->127.0.0.1:8082: read: connection reset by peer"
+        },
         {
           "id": "http2/3.5/2",
           "test": "Sends invalid connection preface",
@@ -232,6 +238,12 @@
           "test": "Sends multiple WINDOW_UPDATE frames increasing the flow control window to above 2^31-1 on a stream",
           "expected": "RST_STREAM Frame (Error Code: FLOW_CONTROL_ERROR)",
           "got": "RST_STREAM Frame (length:4, flags:0x00, stream_id:1)"
+        },
+        {
+          "id": "http2/7/1",
+          "test": "Sends a GOAWAY frame with unknown error code",
+          "expected": "Connection closed or PING Frame (length:8, flags:0x01, stream_id:0, opaque_data:h2spec\\x00\\x00)",
+          "got": "Error: read tcp 127.0.0.1:26900->127.0.0.1:8082: read: connection reset by peer"
         }
       ],
       "listeners": {
@@ -248,9 +260,15 @@
           ]
         },
         "h2c": {
-          "passed": 144,
+          "passed": 142,
           "total": 146,
           "failed": [
+            {
+              "id": "generic/3.8/1",
+              "test": "Sends a GOAWAY frame",
+              "expected": "Connection closed or PING Frame (length:8, flags:0x01, stream_id:0, opaque_data:h2spec\\x00\\x00)",
+              "got": "Error: read tcp 127.0.0.1:26028->127.0.0.1:8082: read: connection reset by peer"
+            },
             {
               "id": "http2/3.5/2",
               "test": "Sends invalid connection preface",
@@ -262,6 +280,12 @@
               "test": "Sends multiple WINDOW_UPDATE frames increasing the flow control window to above 2^31-1 on a stream",
               "expected": "RST_STREAM Frame (Error Code: FLOW_CONTROL_ERROR)",
               "got": "RST_STREAM Frame (length:4, flags:0x00, stream_id:1)"
+            },
+            {
+              "id": "http2/7/1",
+              "test": "Sends a GOAWAY frame with unknown error code",
+              "expected": "Connection closed or PING Frame (length:8, flags:0x01, stream_id:0, opaque_data:h2spec\\x00\\x00)",
+              "got": "Error: read tcp 127.0.0.1:26900->127.0.0.1:8082: read: connection reset by peer"
             }
           ]
         }

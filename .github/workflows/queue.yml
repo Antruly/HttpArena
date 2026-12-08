@@ -1,0 +1,54 @@
+# The benchmark queue's clock: tells the queue (the lambda in site/queue/, at vars.QUEUE_URL)
+# what happened to the run on the bench host, then starts the next job when the bench
+# host is free. scripts/bench_queue.py tick says how.
+#
+# It runs every five minutes, as soon as a request is queued, and as soon as a queued run ends
+# (benchmark-pr.yml's last job starts it), so the bench host is not left idle between runs.
+# Running it more often changes nothing: a tick with nothing to do does nothing, and the queue
+# hands out one job at a time whoever asks. A run a maintainer cancelled on the queue's page is
+# cancelled on GitHub here.
+#
+# Before it starts a run it checks the job's signature, made with QUEUE_SIGNING_KEY when the
+# request was queued (pr-commands.yml). The lambda never has that key, so it decides the order
+# of requested jobs and nothing else.
+#
+# While RUNNER_LOCAL is true - maintainers using the bench host by hand - requests still queue,
+# and nothing starts.
+name: Benchmark queue
+
+on:
+  schedule:
+    - cron: '2-59/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write      # start and cancel benchmark-pr.yml runs; read them and their logs
+  contents: read
+
+# One tick at a time; one more may wait, the rest are not needed.
+concurrency:
+  group: benchmark-queue
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    # never from a fork, which has none of the secrets
+    if: github.event.repository.fork == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          sparse-checkout: scripts/bench_queue.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Report the bench host, start the next run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          QUEUE_URL: ${{ vars.QUEUE_URL }}
+          QUEUE_KEY: ${{ secrets.QUEUE_KEY }}
+          QUEUE_SIGNING_KEY: ${{ secrets.QUEUE_SIGNING_KEY }}
+          RUNNER_LOCAL: ${{ vars.RUNNER_LOCAL }}
+        run: python3 -I scripts/bench_queue.py tick

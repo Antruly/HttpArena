@@ -16,7 +16,7 @@ import jakarta.inject.Inject;
 import java.io.File;
 
 /**
- * json-tls and static-tls: HTTP/1.1 over TLS on 8081.
+ * json-tls, static-tls, 8gbit and connections-1m-tls: HTTP/1.1 over TLS on 8081.
  *
  * Quarkus binds one TLS port (quarkus.http.ssl-port, 8443 here) and the h2
  * profiles have it, so the second listener is opened directly on Vert.x and
@@ -30,9 +30,13 @@ import java.io.File;
  * event loop. Vert.x shares the bound port between the instances and hands
  * accepted connections out round-robin, which restores that.
  *
- * ALPN is off on purpose: those two profiles want HTTP/1.1 negotiated and no
- * h2 offered. The harness only mounts /certs for the TLS profiles, so without
+ * ALPN is off on purpose: those profiles want HTTP/1.1 negotiated and no h2
+ * offered. The harness only mounts /certs for the TLS profiles, so without
  * them this listener is not opened.
+ *
+ * onStart waits for the deployment. StartupEvent observers run before Quarkus
+ * opens 8080, and the harness waits on 8080 alone for connections-1m-tls
+ * before it connects to 8081, so 8080 answering has to mean 8081 is up too.
  */
 @ApplicationScoped
 public class TlsListener {
@@ -53,7 +57,8 @@ public class TlsListener {
         var deployment = new DeploymentOptions()
             .setInstances(Runtime.getRuntime().availableProcessors());
 
-        vertx.deployVerticle(() -> new TlsServer(router), deployment);
+        vertx.deployVerticle(() -> new TlsServer(router), deployment)
+            .toCompletionStage().toCompletableFuture().join();
     }
 
     private static final class TlsServer extends AbstractVerticle {
@@ -71,7 +76,7 @@ public class TlsListener {
                 .setHost("0.0.0.0")
                 .setSsl(true)
                 .setUseAlpn(false)
-                .setPemKeyCertOptions(new PemKeyCertOptions().setCertPath(CERT).setKeyPath(KEY));
+                .setKeyCertOptions(new PemKeyCertOptions().setCertPath(CERT).setKeyPath(KEY));
 
             vertx.createHttpServer(options)
                 .requestHandler(router)

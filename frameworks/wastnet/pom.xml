@@ -12,20 +12,35 @@
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <version.protobuf>4.29.3</version.protobuf>
   </properties>
+
+  <!-- SNAPSHOT artifacts live on OSSRH snapshots only; Maven Central does not carry them. -->
+  <repositories>
+    <repository>
+      <id>ossrh-snapshots</id>
+      <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+      <releases>
+        <enabled>false</enabled>
+      </releases>
+      <snapshots>
+        <enabled>true</enabled>
+      </snapshots>
+    </repository>
+  </repositories>
 
   <dependencies>
     <!-- Annotation MVC; brings wastnet-core (the NIO engine) with it. -->
     <dependency>
       <groupId>io.github.wycst</groupId>
       <artifactId>wastnet-mvc</artifactId>
-      <version>1.0.3</version>
+      <version>1.0.4-SNAPSHOT</version>
     </dependency>
     <!-- JSON library wastnet's own MVC layer uses for @ResponseBody serialization. -->
     <dependency>
       <groupId>io.github.wycst</groupId>
       <artifactId>wast</artifactId>
-      <version>0.0.29.1</version>
+      <version>0.0.30</version>
     </dependency>
     <!-- async-db / fortunes profiles: pooled Postgres connections to the sidecar. -->
     <dependency>
@@ -38,10 +53,25 @@
       <artifactId>HikariCP</artifactId>
       <version>7.0.2</version>
     </dependency>
+    <!-- unary-grpc profile: protobuf message (de)serialization (standard-mode rule:
+         no custom protobuf serialization). protoc version is pinned to match below. -->
+    <dependency>
+      <groupId>com.google.protobuf</groupId>
+      <artifactId>protobuf-java</artifactId>
+      <version>${version.protobuf}</version>
+    </dependency>
   </dependencies>
 
   <build>
     <finalName>wastnet-httparena</finalName>
+    <extensions>
+      <!-- Provides ${os.detected.classifier} for the protoc artifact. -->
+      <extension>
+        <groupId>kr.motd.maven</groupId>
+        <artifactId>os-maven-plugin</artifactId>
+        <version>1.7.1</version>
+      </extension>
+    </extensions>
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -49,6 +79,21 @@
         <version>3.13.0</version>
         <configuration>
           <release>21</release>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.xolstice.maven.plugins</groupId>
+        <artifactId>protobuf-maven-plugin</artifactId>
+        <version>0.6.1</version>
+        <executions>
+          <execution>
+            <goals>
+              <goal>compile</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <protocArtifact>com.google.protobuf:protoc:${version.protobuf}:exe:${os.detected.classifier}</protocArtifact>
         </configuration>
       </plugin>
       <plugin>

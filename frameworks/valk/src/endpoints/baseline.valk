@@ -1,0 +1,18 @@
+fn trim_ascii_ws(data: local &[u8]) local &[u8] {
+    let i: uint = 0
+    let end = data.length
+    while i < end && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') : i++
+    while end > i && (data[end - 1] == ' ' || data[end - 1] == '\t' || data[end - 1] == '\r' || data[end - 1] == '\n') : end--
+    return data.view(i, end - i)
+}
+
++ fn baseline(ctx: &RouteCtx) {
+    let req = ctx.req
+    let a = (req.query_param_view("a") !? "").to_int() !? 0
+    let b = (req.query_param_view("b") !? "").to_int() !? 0
+    let sum = a + b
+    if req.method.equals("POST") : sum += trim_ascii_ws(req.body).to_int() !? 0
+    resp_buf.clear()
+    resp_buf.write_int_ascii(sum)
+    ctx.res.send(resp_buf.view(0, resp_buf.length), 200, "text/plain")
+}

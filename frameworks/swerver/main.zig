@@ -175,6 +175,76 @@ fn echoResponse(body: []const u8) response_mod.Response {
     };
 }
 
+// ── Compliance route (/spec and /spec/headers) ───────────────────
+// The protocol-compliance suites ("spec" in meta.json) run against this route:
+// Http11Probe over HTTP/1.1 and h2spec over HTTP/2. Nothing here is measured;
+// the contract is just that every method behaves. See
+// site/content/docs/test-profiles/compliance/.
+
+/// GET /spec — 200 with a non-empty body (h2spec needs at least 5 bytes).
+fn handleSpecGet(_: *router.HandlerContext) response_mod.Response {
+    return .{
+        .status = 200,
+        .headers = &[_]response_mod.Header{
+            .{ .name = "Content-Type", .value = "text/plain" },
+        },
+        .body = .{ .bytes = "swerver\n" },
+    };
+}
+
+/// HEAD /spec — 200 and no body.
+fn handleSpecHead(_: *router.HandlerContext) response_mod.Response {
+    return .{
+        .status = 200,
+        .headers = &[_]response_mod.Header{
+            .{ .name = "Content-Type", .value = "text/plain" },
+        },
+        .body = .none,
+    };
+}
+
+/// OPTIONS /spec — 200 with an Allow header naming every method the route has.
+fn handleSpecOptions(_: *router.HandlerContext) response_mod.Response {
+    return .{
+        .status = 200,
+        .headers = &[_]response_mod.Header{
+            .{ .name = "Allow", .value = "GET, HEAD, POST, OPTIONS" },
+        },
+        .body = .none,
+    };
+}
+
+/// POST /spec — the request body back byte for byte (chunked framing already
+/// undone by the server), an empty body a 200 with an empty body. Same shape
+/// as POST /echo.
+fn handleSpecPost(ctx: *router.HandlerContext) response_mod.Response {
+    if (ctx.request.body.sliceOrNull()) |body| return echoResponse(body);
+    const copied = ctx.request.body.copyTo(echo_buf[0..]) orelse return .{
+        .status = 413,
+        .headers = &[_]response_mod.Header{},
+        .body = .{ .bytes = "Body too large to echo" },
+    };
+    return echoResponse(copied);
+}
+
+/// GET or POST /spec/headers — reflect the request headers into the body as
+/// `Name: Value` lines (the probe looks for its X-Spec-Probe value back). A
+/// POST body is read by the server and ignored here.
+fn handleSpecHeaders(ctx: *router.HandlerContext) response_mod.Response {
+    var used: usize = 0;
+    for (ctx.request.headers) |h| {
+        const line = std.fmt.bufPrint(ctx.response_buf[used..], "{s}: {s}\r\n", .{ h.name, h.value }) catch break;
+        used += line.len;
+    }
+    return .{
+        .status = 200,
+        .headers = &[_]response_mod.Header{
+            .{ .name = "Content-Type", .value = "text/plain" },
+        },
+        .body = .{ .bytes = ctx.response_buf[0..used] },
+    };
+}
+
 fn handlePlaintext(_: *router.HandlerContext) response_mod.Response {
     return .{
         .status = 200,
@@ -183,6 +253,104 @@ fn handlePlaintext(_: *router.HandlerContext) response_mod.Response {
         },
         .body = .{ .bytes = "Hello, World!" },
     };
+}
+
+// ── Parser-differential route (POST /parse) ──────────────────────
+// The resilience suite's parser attacks (request-decompression, JSON, multipart
+// and form bombs) run against POST /parse. The point is to parse the body with
+// the entry's standard facilities AND stay bounded, so a bomb is rejected rather
+// than inflated. See site/content/docs/test-profiles/resilience/.
+//
+// Process-global scratch: per-worker under the fork model, and a worker runs one
+// handler at a time on its single-threaded event loop, so sharing is safe.
+const flate = std.compress.flate;
+var parse_in_buf: [8 * 1024 * 1024]u8 = undefined; // body when not contiguous
+var parse_json_arena: [1024 * 1024]u8 = undefined; // fixed bound for the JSON parse
+var parse_window: [flate.max_window_len]u8 = undefined; // decompress history window
+var parse_chunk: [64 * 1024]u8 = undefined; // decompress output, counted then discarded
+
+const DecompressResult = enum { ok, too_big, bad };
+
+/// Inflate `compressed` a chunk at a time, discarding the output and counting
+/// bytes, and stop at an 8 MiB cap. Memory stays at one window + one chunk
+/// regardless of how large the stream claims to inflate to — the decompression
+/// bombs can declare gigabytes and never get them.
+fn decompressCapped(compressed: []const u8, container: flate.Container) DecompressResult {
+    var in_reader = std.Io.Reader.fixed(compressed);
+    var dec = flate.Decompress.init(&in_reader, container, parse_window[0..]);
+    const cap: usize = 8 * 1024 * 1024;
+    var total: usize = 0;
+    while (true) {
+        const n = dec.reader.readSliceShort(parse_chunk[0..]) catch return .bad;
+        total += n;
+        if (total > cap) return .too_big;
+        if (n < parse_chunk.len) break; // short read => end of stream
+    }
+    return .ok;
+}
+
+fn parseStatus(status: u16, msg: []const u8) response_mod.Response {
+    return .{
+        .status = status,
+        .headers = &[_]response_mod.Header{
+            .{ .name = "Content-Type", .value = "text/plain" },
+        },
+        .body = .{ .bytes = msg },
+    };
+}
+
+/// POST /parse — parse the body with the entry's standard facilities, each one
+/// bounded:
+///   Content-Encoding gzip/deflate   decompress, capped at 8 MiB of output
+///   application/json                 std.json into a fixed 1 MiB arena (depth
+///                                    and value size bounded by it; numbers are
+///                                    i64/f64, never bignum)
+///   multipart/form-data              count parts in a linear scan
+///   x-www-form-urlencoded            count pairs linearly, never a hash map
+///   anything else                    buffered
+fn handleParse(ctx: *router.HandlerContext) response_mod.Response {
+    const body = ctx.request.body.sliceOrNull() orelse
+        (ctx.request.body.copyTo(parse_in_buf[0..]) orelse return parseStatus(413, "body too large"));
+
+    if (ctx.request.getHeader("Content-Encoding")) |enc| {
+        const container: ?flate.Container =
+            if (std.ascii.eqlIgnoreCase(enc, "gzip")) .gzip else if (std.ascii.eqlIgnoreCase(enc, "deflate")) .zlib else null;
+        const c = container orelse return parseStatus(415, "unsupported Content-Encoding");
+        return switch (decompressCapped(body, c)) {
+            .ok => parseStatus(200, "decompressed"),
+            .too_big => parseStatus(413, "decompressed body exceeds cap"),
+            .bad => parseStatus(400, "malformed compressed body"),
+        };
+    }
+
+    const ct = ctx.request.getHeader("Content-Type") orelse "";
+    if (std.mem.startsWith(u8, ct, "application/json")) {
+        var fba = std.heap.FixedBufferAllocator.init(parse_json_arena[0..]);
+        _ = std.json.parseFromSliceLeaky(std.json.Value, fba.allocator(), body, .{}) catch
+            return parseStatus(400, "json rejected");
+        return parseStatus(200, "json parsed");
+    }
+    if (std.mem.startsWith(u8, ct, "multipart/form-data")) {
+        var parts: usize = 0;
+        if (std.mem.indexOf(u8, ct, "boundary=")) |bi| {
+            const boundary = ct[bi + "boundary=".len ..];
+            if (boundary.len > 0) {
+                var pos: usize = 0;
+                while (std.mem.indexOfPos(u8, body, pos, boundary)) |idx| {
+                    parts += 1;
+                    pos = idx + boundary.len;
+                }
+            }
+        }
+        return if (parts > 0) parseStatus(200, "multipart parsed") else parseStatus(200, "multipart parsed (no parts)");
+    }
+    if (std.mem.startsWith(u8, ct, "application/x-www-form-urlencoded")) {
+        var pairs: usize = 0;
+        var it = std.mem.splitScalar(u8, body, '&');
+        while (it.next()) |_| pairs += 1; // linear scan, no hash map => no hashdos
+        return if (pairs > 0) parseStatus(200, "form parsed") else parseStatus(200, "form parsed (empty)");
+    }
+    return parseStatus(200, "buffered");
 }
 
 fn handlePipeline(_: *router.HandlerContext) response_mod.Response {
@@ -454,6 +622,16 @@ pub fn main(init: std.process.Init) !void {
     try app_router.get("/json/:count", handleJson);
     try app_router.get("/delay/:ms", handleDelay);
     try app_router.post("/benchmark.BenchmarkService/GetSum", handleGrpcSum);
+    // Compliance route for the "spec" suites (Http11Probe on h1, h2spec on h2).
+    // Registered once; the router serves every listener, so h1 and h2 share it.
+    try app_router.get("/spec", handleSpecGet);
+    try app_router.route(.HEAD, "/spec", handleSpecHead);
+    try app_router.route(.OPTIONS, "/spec", handleSpecOptions);
+    try app_router.post("/spec", handleSpecPost);
+    try app_router.get("/spec/headers", handleSpecHeaders);
+    try app_router.post("/spec/headers", handleSpecHeaders);
+    // Body-parsing route for the resilience parser-differential attacks.
+    try app_router.post("/parse", handleParse);
     try db_routes.register(&app_router);
 
     if (cfg.workers != 1) {

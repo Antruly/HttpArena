@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- HttpArena: a server rack. Light units in a dark cabinet, so it reads on
+       light and dark tab bars alike; the status lights are the board's LEDs. -->
+  <rect width="64" height="64" rx="14" fill="#12171d"/>
+  <rect x="5" y="5" width="54" height="54" rx="10" fill="none" stroke="#3b444e" stroke-width="2"/>
+  <rect x="12" y="12.5" width="40" height="10.5" rx="2.5" fill="#dfe5eb"/>
+  <rect x="12" y="26.75" width="40" height="10.5" rx="2.5" fill="#dfe5eb"/>
+  <rect x="12" y="41" width="40" height="10.5" rx="2.5" fill="#dfe5eb"/>
+  <rect x="17" y="16.25" width="15" height="3" rx="1.5" fill="#8a96a3"/>
+  <rect x="17" y="30.5" width="11" height="3" rx="1.5" fill="#8a96a3"/>
+  <rect x="17" y="44.75" width="13" height="3" rx="1.5" fill="#8a96a3"/>
+  <circle cx="45" cy="17.75" r="3.2" fill="#14c463"/>
+  <circle cx="45" cy="32" r="3.2" fill="#14c463"/>
+  <circle cx="45" cy="46.25" r="3.2" fill="#f0a81c"/>
+</svg>

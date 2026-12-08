@@ -69,13 +69,14 @@ CATALOG = [
         # fleet costs - CPU per request, memory, p50 and p99 - against the best
         # in the field, times the share of the rate delivered.
         #
-        # CON-1M: a million at 250K req/s on zrk 3.0.2, one process per loopback
-        # address (scripts/zrk_fanout.py). CON-1M-TLS: a million TLS 1.3 sessions
-        # at 250K req/s on gcannon. Both scored for frameworks and engines, not
-        # infrastructure, like the other fixed-rate profiles.
-        ("connections-1m", "CON-1M", "Score out of 100: CPU per request, memory, p50 and p99 latency with one million held connections at 250K req/s.",
+        # CON-1M, CON-1M-TLS: a step ramp on gcannon, from 1,024 connections, 100K
+        # more a step, up to a million, stopped at the first step whose connections
+        # fail or whose p99 goes over 1 s (after up to three windows); the row is the last step that passed (latency_score.RAMPED). Scored
+        # for frameworks and engines, not infrastructure, like the other
+        # fixed-rate profiles.
+        ("connections-1m", "CON-1M", "Score out of 100: connections held on a ramp to one million (100K a step, one request per connection every 4 s), times CPU per request, memory per connection, p50 and p99 at the last step held.",
                                                     [1000000],           [1000000],       True,True,False),
-        ("connections-1m-tls", "CON-1M-TLS", "Score out of 100: CPU per request, memory, p50 and p99 latency with one million TLS 1.3 sessions held at 250K req/s.",
+        ("connections-1m-tls", "CON-1M-TLS", "Score out of 100: TLS 1.3 sessions held on a ramp to one million (100K a step, one request per connection every 4 s), times CPU per request, memory per connection, p50 and p99 at the last step held.",
                                                     [1000000],           [1000000],       True,True,False),
         # CON-5M: five million at 1.25M req/s on gcannon. Reference-only, and it
         # runs only for the entries on scripts/connections-5m-allowlist.json: the
@@ -184,7 +185,8 @@ TPL_FIELDS = ("tpl_baseline", "tpl_json", "tpl_upload", "tpl_static", "tpl_async
 # Efficiency-only. Emitted like TPL_FIELDS - only where present - so the
 # other ~2,300 rows in data.js do not each grow four nulls.
 EFF_FIELDS = ("cpu_usec", "cpu_per_req_us", "rate_ratio", "target_rate",
-              "p99_9_latency", "connections_open", "p50_latency")
+              "p99_9_latency", "connections_open", "p50_latency",
+              "connections_reached", "ramp_stopped")
 
 # Map each benchmark profile to its Knowledge Base "Implementation Guidelines"
 # page (docs ids differ from profile ids; TLS gRPC variants share one page).
@@ -1306,7 +1308,8 @@ def lat_scores(pid):
              "p99": _lat.to_us(r.get("p99_latency")),
              "mean": _lat.to_us(r.get("avg_latency")),
              "p50": _lat.to_us(r.get("p50_latency")),
-             "mem": _lat.to_mib(r.get("memory"))}
+             "mem": _lat.to_mib(r.get("memory")),
+             "reached": _lat.reached_of(r)}
             for key, rs in RESULTS.items()
             if key.startswith(pid + "-") and key[len(pid) + 1:].isdigit()
             for r in rs]

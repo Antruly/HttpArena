@@ -85,7 +85,7 @@ For pipelined requests, each request in the batch gets its own send timestamp, a
 
 ## Fixed-rate mode (`--rate`)
 
-Everywhere else gcannon sends the next request the moment the last response arrives. With `--rate N` it holds a fixed total rate instead. The [held-connection profiles](/docs/test-profiles/h1/connections/implementation/) CON-5M and CON-1M-TLS run this way, plaintext and over TLS.
+Everywhere else gcannon sends the next request the moment the last response arrives. With `--rate N` it holds a fixed total rate instead. The [held-connection profiles](/docs/test-profiles/h1/connections/implementation/) run this way, plaintext and over TLS: CON-5M on a fixed fleet, CON-1M and CON-1M-TLS on a step ramp to a p99 threshold (`--ramp-p99`, `--ramp`, `--ramp-step`), where `--rate` is the rate at the full fleet and every connection keeps its pace as the fleet grows.
 
 - **A schedule per connection.** Each connection sends one request every (connections / rate) seconds. Each thread spreads its connections evenly over the whole interval, interleaved with the other threads' slots, so the fleet sends evenly rather than in waves.
 - **Coordinated-omission correction.** Latency counts from each request's scheduled time, so a stall is charged to every request scheduled during it, not only to those already on the wire.

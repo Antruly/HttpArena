@@ -1,0 +1,283 @@
+{
+  "framework": "watson",
+  "dir": "watson",
+  "suites": {
+    "h1": {
+      "tool": "http11probe",
+      "version": "d50d818",
+      "passed": 125,
+      "total": 159,
+      "warnings": 26,
+      "failed": [
+        {
+          "id": "RFC9110-5.6.2-SP-BEFORE-COLON",
+          "test": "Whitespace between header name and colon must be rejected",
+          "expected": "400",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a75",
+          "level": "Must"
+        },
+        {
+          "id": "RFC9112-2.3-INVALID-VERSION",
+          "test": "Invalid HTTP version must be rejected",
+          "expected": "400/505, close, or timeout = warn",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a72.3",
+          "level": "Should"
+        },
+        {
+          "id": "RFC9112-3-CR-ONLY-LINE-ENDING",
+          "test": "CR without LF as line ending must be rejected",
+          "expected": "400, close, or timeout = warn",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a72.2",
+          "level": "Must"
+        },
+        {
+          "id": "RFC9112-5-INVALID-HEADER-NAME",
+          "test": "Header name with invalid characters (brackets) must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a75",
+          "level": "Must"
+        },
+        {
+          "id": "RFC9112-6.1-CL-PLUS-SIGN",
+          "test": "Content-Length with plus sign must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a76.1",
+          "level": "Must"
+        },
+        {
+          "id": "COMP-HOST-WITH-USERINFO",
+          "test": "Host header with userinfo (user@host) must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a73.2",
+          "level": "Must"
+        },
+        {
+          "id": "COMP-HOST-WITH-PATH",
+          "test": "Host header with path component must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a73.2",
+          "level": "Must"
+        },
+        {
+          "id": "COMP-ASTERISK-WITH-GET",
+          "test": "Asterisk-form (*) request-target with GET must be rejected",
+          "expected": "400, close, or timeout = warn",
+          "got": "404, connection closed",
+          "rfc": "RFC 9112 \u00a73.2.4",
+          "level": "Must"
+        },
+        {
+          "id": "COMP-OPTIONS-STAR",
+          "test": "OPTIONS * is the only valid asterisk-form request",
+          "expected": "2xx or 405; close/timeout = warn",
+          "got": "404, connection closed",
+          "rfc": "RFC 9112 \u00a73.2.4",
+          "level": "Must"
+        },
+        {
+          "id": "COMP-UNKNOWN-TE-501",
+          "test": "Unknown Transfer-Encoding without CL should be rejected with 501",
+          "expected": "400/501 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a76.1",
+          "level": "Must"
+        },
+        {
+          "id": "COMP-METHOD-CONNECT",
+          "test": "CONNECT to an origin server must be rejected",
+          "expected": "400/405/501 or close",
+          "got": "404, connection closed",
+          "rfc": "RFC 9110 \u00a79.3.6",
+          "level": "Should"
+        },
+        {
+          "id": "COMP-HOST-EMPTY-VALUE",
+          "test": "Empty Host header value must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a73.2",
+          "level": "Must"
+        },
+        {
+          "id": "COMP-VERSION-MISSING-MINOR",
+          "test": "HTTP/1 with no minor version digit is invalid",
+          "expected": "400, close, or timeout = warn",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a72.3",
+          "level": "Must"
+        },
+        {
+          "id": "COMP-VERSION-LEADING-ZEROS",
+          "test": "HTTP/01.01 \u2014 leading zeros in version digits are invalid",
+          "expected": "400, close, or timeout = warn",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a72.3",
+          "level": "Must"
+        },
+        {
+          "id": "COMP-NO-1XX-HTTP10",
+          "test": "Server must not send 1xx responses to an HTTP/1.0 client",
+          "expected": "non-1xx response",
+          "got": "100, connection closed",
+          "rfc": "RFC 9110 \u00a715.2",
+          "level": "Must"
+        },
+        {
+          "id": "COMP-VERSION-CASE",
+          "test": "HTTP version is case-sensitive \u2014 lowercase 'http' must be rejected",
+          "expected": "400, close, or timeout = warn",
+          "got": "404, connection closed",
+          "rfc": "RFC 9112 \u00a72.3",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-TE-NOT-FINAL-CHUNKED",
+          "test": "Transfer-Encoding where chunked is not final \u2014 server MUST respond with 400 (RFC 9112 \u00a76.3)",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a76.3",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-CHUNK-BARE-SEMICOLON",
+          "test": "Chunk size with bare semicolon and no extension name must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a77.1.1",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-CHUNK-EXT-INVALID-TOKEN",
+          "test": "Chunk extension with invalid token character must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a77.1.1",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-TE-EMPTY-VALUE",
+          "test": "Transfer-Encoding with empty value must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a76.1",
+          "level": "Must",
+          "note": "Used CL (ignored TE variant)"
+        },
+        {
+          "id": "SMUG-CHUNK-SIZE-TRAILING-OWS",
+          "test": "Chunk size with trailing whitespace before CRLF must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a77.1",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-CHUNK-LEADING-SP",
+          "test": "Chunk size with leading space must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a77.1",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-CHUNK-SPILL",
+          "test": "Chunk declares size 5 but sends 7 bytes \u2014 oversized chunk data must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a77.1",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-CHUNK-EXT-CTRL",
+          "test": "NUL byte in chunk extension must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a77.1.1",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-CHUNK-EXT-CR",
+          "test": "Bare CR (not CRLF) in chunk extension \u2014 some parsers treat CR alone as line ending",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a77.1.1",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-TE-IDENTITY",
+          "test": "Transfer-Encoding: identity (deprecated) with CL must be rejected",
+          "expected": "400/501 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9112 \u00a77",
+          "level": "Must",
+          "note": "Used CL (ignored TE variant)"
+        },
+        {
+          "id": "SMUG-CL-NEGATIVE-ZERO",
+          "test": "Content-Length: -0 must be rejected \u2014 not valid 1*DIGIT",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9110 \u00a78.6",
+          "level": "Must"
+        },
+        {
+          "id": "SMUG-MULTIPLE-HOST-COMMA",
+          "test": "Host header with comma-separated values must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "rfc": "RFC 9110 \u00a77.2",
+          "level": "Must"
+        },
+        {
+          "id": "MAL-NUL-IN-URL",
+          "test": "NUL byte in URL should be rejected",
+          "expected": "400 or close",
+          "got": "404, connection closed",
+          "level": "Must"
+        },
+        {
+          "id": "MAL-CONTROL-CHARS-HEADER",
+          "test": "Control characters in header value should be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "level": "Must"
+        },
+        {
+          "id": "MAL-NON-ASCII-HEADER-NAME",
+          "test": "Non-ASCII bytes (UTF-8 \u00eb) in header name must be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "level": "Must"
+        },
+        {
+          "id": "MAL-NON-ASCII-URL",
+          "test": "Non-ASCII bytes (UTF-8 \u00e9) in URL must be rejected",
+          "expected": "400 or close",
+          "got": "404, connection closed",
+          "level": "Must"
+        },
+        {
+          "id": "MAL-NUL-IN-HEADER-VALUE",
+          "test": "NUL byte in header value should be rejected",
+          "expected": "400 or close",
+          "got": "200, connection closed",
+          "level": "Must"
+        },
+        {
+          "id": "MAL-URL-OVERLONG-UTF8",
+          "test": "Overlong UTF-8 encoding of / (0xC0 0xAF) in URL must be rejected",
+          "expected": "400 or close",
+          "got": "404, connection closed",
+          "level": "Must"
+        }
+      ]
+    }
+  }
+}

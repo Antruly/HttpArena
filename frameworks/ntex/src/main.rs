@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use atoi::FromRadix10SignedChecked;
 use ntex::http::{self, HttpService, HttpServiceConfig};
 use ntex::server::LoadBalancing;
 use ntex::time::Seconds;
@@ -13,7 +14,6 @@ mod parse;
 mod spec;
 
 const MAX_BODY: usize = 64 * 1024 * 1024;
-type QueryParams = web::types::Query<Vec<(String, String)>>;
 
 #[derive(Deserialize)]
 struct Rating {
@@ -67,29 +67,43 @@ fn load_dataset() -> Vec<DatasetItem> {
     }
 }
 
-/// Sum of every query parameter whose value parses as an integer; a
-/// non-numeric one is skipped rather than failing the request.
-fn sum_query(query: &[(String, String)]) -> i64 {
-    query
-        .iter()
-        .filter_map(|(_, value)| value.trim().parse::<i64>().ok())
-        .sum()
-}
-
 async fn delay(path: web::types::Path<u64>) -> HttpResponse {
     let ms = path.into_inner();
     if ms > 0 {
-        ntex::time::sleep(std::time::Duration::from_millis(ms)).await;
+        // The precise timer wheel fires within 1 ms of the deadline, the
+        // default wheel works in 16 ms steps.
+        ntex::time::sleep_precise(std::time::Duration::from_millis(ms)).await;
     }
     HttpResponse::Ok()
         .content_type("text/plain")
         .body(ms.to_string())
 }
 
-async fn baseline11(query: QueryParams, body: Bytes) -> HttpResponse {
-    let mut total = sum_query(&query);
-    if let Ok(text) = std::str::from_utf8(&body)
-        && let Ok(n) = text.trim().parse::<i64>()
+#[derive(Deserialize)]
+struct BaselineQuery {
+    a: Option<i64>,
+    b: Option<i64>,
+}
+
+impl BaselineQuery {
+    fn sum(&self) -> i64 {
+        self.a.unwrap_or(0) + self.b.unwrap_or(0)
+    }
+}
+
+async fn baseline11_get(query: web::types::Query<BaselineQuery>) -> HttpResponse {
+    HttpResponse::Ok()
+        .content_type("text/plain")
+        .body(query.sum().to_string())
+}
+
+async fn baseline11_post(query: web::types::Query<BaselineQuery>, body: Bytes) -> HttpResponse {
+    let mut total = query.sum();
+    let text = body.trim_ascii();
+    // The body counts only if all of it is an integer. An empty body or a lone
+    // sign parses as 0, which is the same as ignoring it.
+    if let (Some(n), used) = i64::from_radix_10_signed_checked(text)
+        && used == text.len()
     {
         total += n;
     }
@@ -120,19 +134,23 @@ fn build_json(dataset: &[DatasetItem], count: usize, m: i64) -> OutList<'_> {
     OutList { items, count: n }
 }
 
+#[derive(Deserialize)]
+struct JsonQuery {
+    m: Option<i64>,
+}
+
 async fn json_items(
-    query: QueryParams,
+    query: web::types::Query<JsonQuery>,
     path: web::types::Path<usize>,
     dataset: &[DatasetItem],
 ) -> HttpResponse {
-    let m = query
-        .iter()
-        .find_map(|(key, value)| (key == "m").then_some(value))
-        .and_then(|v| v.parse::<i64>().ok())
-        .unwrap_or(1);
     HttpResponse::Ok()
         .header("Vary", "Accept-Encoding")
-        .json(&build_json(dataset, path.into_inner(), m))
+        .json(&build_json(
+            dataset,
+            path.into_inner(),
+            query.m.unwrap_or(1),
+        ))
 }
 
 // Echo: ntex has already collected the body (chunked or not) into Bytes, so
@@ -145,12 +163,6 @@ async fn echo_body(body: Bytes) -> HttpResponse {
 
 async fn pipeline() -> HttpResponse {
     HttpResponse::Ok().content_type("text/plain").body("ok")
-}
-
-async fn baseline2(query: QueryParams) -> HttpResponse {
-    HttpResponse::Ok()
-        .content_type("text/plain")
-        .body(sum_query(&query).to_string())
 }
 
 fn routes(
@@ -172,10 +184,9 @@ fn routes(
     }
     cfg.service(
         web::resource("/baseline11")
-            .route(web::get().to(baseline11))
-            .route(web::post().to(baseline11)),
+            .route(web::get().to(baseline11_get))
+            .route(web::post().to(baseline11_post)),
     )
-    .service(web::resource("/baseline2").route(web::get().to(baseline2)))
     .service(web::resource("/pipeline").route(web::get().to(pipeline)))
     .service(web::resource("/async-db").route(web::get().to(db::async_db)))
     .service(web::resource("/fortunes").route(web::get().to(fortunes::fortunes)))
@@ -204,7 +215,7 @@ fn server_cfg() -> ntex::SharedCfg {
         .add(
             HttpServiceConfig::new()
                 .set_client_timeout(Seconds(10))
-                .set_keepalive(Seconds(10)),
+                .set_keepalive(Seconds(35)),
         )
         .add(ntex::tls::TlsConfig::new().set_handshake_timeout(Seconds(10)))
         .into()
@@ -235,15 +246,15 @@ const ALPN_H1: &[&[u8]] = &[b"http/1.1"];
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-#[ntex::main(timer_resolution = 1)]
+#[ntex::main]
 async fn main() -> std::io::Result<()> {
     // Leaked once at startup so handlers borrow the items instead of cloning
     // every string into each response.
     let dataset: &'static [DatasetItem] = Box::leak(load_dataset().into_boxed_slice());
     let static_dir: &'static Path = Path::new("/data/static");
 
-    // ntex starts one worker per CPU the process may use and pins each worker
-    // to one CPU, so the count is taken here, before any worker starts.
+    // ntex starts one worker per CPU the process may use; the count is taken
+    // here, before any worker starts, so it does not depend on worker affinity.
     db::set_workers(std::thread::available_parallelism().map_or(1, |n| n.get()));
 
     let app = async move |_: &(), compress: bool| {
@@ -294,23 +305,45 @@ mod tests {
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/static"))
     }
 
+    /// STATEMENT: `GET /baseline11` sums the `a` and `b` query parameters and
+    /// ignores a body, `POST /baseline11` also adds the body when all of it,
+    /// after trimming, is an integer.
+    ///
+    /// HOW:
+    /// - GET `?a=13&b=42` with body `20` and confirm `55`; GET with no query
+    ///   and confirm `0`.
+    /// - POST `?a=13&b=42` with body `20` and confirm `75`; POST
+    ///   percent-encoded `a` and `b` plus another numeric parameter `c=7` with
+    ///   body ` 20 ` and confirm `75`; POST the non-numeric body `x` and the
+    ///   body `20x` with trailing non-digits and confirm `55` for both; POST
+    ///   with no query or body and confirm `0`.
+    /// - Every response is `200 OK`.
     #[ntex::test]
     async fn baseline_query_and_body() {
         let app =
             test::init_service(App::new().configure(|cfg| routes(cfg, &[], static_dir(), true)))
                 .await;
 
-        for (uri, body, expected) in [
-            ("/baseline11?a=13&b=42", "20", "75"),
-            ("/baseline11?a=%31%33&b=%2B42&a=-1&ignored=no", " 20 ", "74"),
-            ("/baseline11", "", "0"),
+        for (request, uri, body, expected) in [
+            (TestRequest::get(), "/baseline11?a=13&b=42", "20", "55"),
+            (TestRequest::get(), "/baseline11", "", "0"),
+            (TestRequest::post(), "/baseline11?a=13&b=42", "20", "75"),
+            (
+                TestRequest::post(),
+                "/baseline11?a=%31%33&b=%2B42&c=7",
+                " 20 ",
+                "75",
+            ),
+            (TestRequest::post(), "/baseline11?a=13&b=42", "x", "55"),
+            (TestRequest::post(), "/baseline11?a=13&b=42", "20x", "55"),
+            (TestRequest::post(), "/baseline11", "", "0"),
         ] {
             let response = app
-                .call(TestRequest::post().uri(uri).payload(body).to_request())
+                .call(request.uri(uri).payload(body).to_request())
                 .await
                 .unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            assert_eq!(test::read_body(response).await, expected);
+            assert_eq!(response.status(), StatusCode::OK, "{uri} {body:?}");
+            assert_eq!(test::read_body(response).await, expected, "{uri} {body:?}");
         }
     }
 
@@ -406,6 +439,17 @@ mod tests {
         )
     }
 
+    /// STATEMENT: `/json/{count}` returns the first `count` items with
+    /// `total = price * quantity * m`, a missing `m` counts as 1, and the body is gzipped only
+    /// when gzip is accepted.
+    ///
+    /// HOW:
+    /// - Start a test server with the routes built as on 8080 (compression on) and a
+    ///   50-item dataset.
+    /// - Request counts 25, 40, 50 and 60 with `m` 4, 8, 6 and 1, and count 5 with no `m`,
+    ///   each with an `Accept-Encoding` that accepts or refuses gzip.
+    /// - Confirm `Content-Encoding: gzip` only where gzip is accepted, decode the body, and
+    ///   check `count` (capped at 50) and every item, including `total`.
     #[ntex::test]
     async fn json_serialization_and_compression() {
         let dataset = test_dataset();
@@ -418,14 +462,15 @@ mod tests {
             },
         );
 
-        for (count, multiplier, accept, compressed) in [
-            (25, 4, "gzip, br", true),
-            (40, 8, "identity", false),
-            (50, 6, "gzip;q=0", false),
-            (60, 1, "gzip", true),
+        for (count, query, multiplier, accept, compressed) in [
+            (25, "?m=4", 4, "gzip, br", true),
+            (40, "?m=8", 8, "identity", false),
+            (50, "?m=6", 6, "gzip;q=0", false),
+            (60, "?m=1", 1, "gzip", true),
+            (5, "", 1, "identity", false),
         ] {
             let response = server
-                .get(format!("/json/{count}?m={multiplier}"))
+                .get(format!("/json/{count}{query}"))
                 .header("Accept-Encoding", accept)
                 .no_decompress()
                 .send()
@@ -540,30 +585,27 @@ mod tests {
         server.stop().await;
     }
 
-    /// STATEMENT: `/pipeline` and `/baseline2` answer with plain-text bodies.
+    /// STATEMENT: `/pipeline` answers with a plain-text `ok`.
     ///
     /// HOW:
-    /// - Call `/pipeline` and `/baseline2?a=13&b=42&a=x` on the test service.
-    /// - Confirm both are `200 OK` `text/plain` with bodies `ok` and `55`,
-    ///   ignoring the non-numeric parameter.
+    /// - Call `/pipeline` on the test service.
+    /// - Confirm `200 OK`, `text/plain` and the body `ok`.
     #[ntex::test]
-    async fn pipeline_and_baseline2() {
+    async fn pipeline_returns_ok() {
         let app =
             test::init_service(App::new().configure(|cfg| routes(cfg, &[], static_dir(), true)))
                 .await;
 
-        for (uri, expected) in [("/pipeline", "ok"), ("/baseline2?a=13&b=42&a=x", "55")] {
-            let response = app
-                .call(TestRequest::get().uri(uri).to_request())
-                .await
-                .unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            assert_eq!(
-                response.headers().get(header::CONTENT_TYPE).unwrap(),
-                "text/plain"
-            );
-            assert_eq!(test::read_body(response).await, expected);
-        }
+        let response = app
+            .call(TestRequest::get().uri("/pipeline").to_request())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/plain"
+        );
+        assert_eq!(test::read_body(response).await, "ok");
     }
 
     /// STATEMENT: `/static/{name}` serves the best precompressed sibling with

@@ -66,6 +66,15 @@ void Routes(Webserver target)
 
     target.Routes.PostAuthentication.Parameter.Add(HttpMethod.GET, "/delay/{ms}", Delay);
     target.Routes.PostAuthentication.Parameter.Add(HttpMethod.GET, "/json/{count}", Json);
+
+    // /spec, the compliance route (site/content/docs/test-profiles/compliance/): static routes
+    // like the ones above, so it goes through the same parser as the benchmarked routes.
+    target.Routes.PostAuthentication.Static.Add(HttpMethod.GET, "/spec", SpecText);
+    target.Routes.PostAuthentication.Static.Add(HttpMethod.HEAD, "/spec", SpecText);
+    target.Routes.PostAuthentication.Static.Add(HttpMethod.OPTIONS, "/spec", SpecOptions);
+    target.Routes.PostAuthentication.Static.Add(HttpMethod.POST, "/spec", SpecEcho);
+    target.Routes.PostAuthentication.Static.Add(HttpMethod.GET, "/spec/headers", SpecHeaders);
+    target.Routes.PostAuthentication.Static.Add(HttpMethod.POST, "/spec/headers", SpecHeaders);
 }
 
 // ── routes ──────────────────────────────────────────────────────────────────────────────────
@@ -158,6 +167,79 @@ async Task Json(HttpContextBase ctx)
     }
 
     await ctx.Response.Send(body);
+}
+
+// GET and HEAD /spec - a fixed body of at least five bytes; h2spec skips a flow-control test
+// below that.
+async Task SpecText(HttpContextBase ctx)
+{
+    ctx.Response.ContentType = "text/plain";
+    await ctx.Response.Send("spec ok");
+}
+
+// OPTIONS /spec - the methods the route answers. A body, if one is sent, is read and discarded.
+async Task SpecOptions(HttpContextBase ctx)
+{
+    await ReadBody(ctx);
+    ctx.Response.Headers.Add("Allow", "GET, HEAD, POST, OPTIONS");
+    await ctx.Response.Send();
+}
+
+// POST /spec - the bytes that arrived go back unchanged, Content-Length or chunked.
+async Task SpecEcho(HttpContextBase ctx)
+{
+    var body = await ReadBody(ctx);
+    ctx.Response.ContentType = "application/octet-stream";
+    await ctx.Response.Send(body);
+}
+
+// GET and POST /spec/headers - every request header as Watson stored it, one "Name: Value" line
+// each. The probe's normalization tests read this back to see what became of a malformed header
+// name. A body is read and discarded.
+async Task SpecHeaders(HttpContextBase ctx)
+{
+    await ReadBody(ctx);
+
+    var headers = ctx.Request.Headers;
+    var text = new StringBuilder();
+
+    foreach (var name in headers.AllKeys)
+    {
+        foreach (var value in headers.GetValues(name) ?? [])
+        {
+            text.Append(name).Append(": ").Append(value).Append('\n');
+        }
+    }
+
+    ctx.Response.ContentType = "text/plain";
+    await ctx.Response.Send(text.ToString());
+}
+
+// The request body the way Watson hands it out: chunk by chunk for a chunked request, which
+// DataAsBytes does not decode, and in one piece otherwise.
+async Task<byte[]> ReadBody(HttpContextBase ctx)
+{
+    if (!ctx.Request.ChunkedTransfer)
+    {
+        return ctx.Request.DataAsBytes ?? [];
+    }
+
+    using var body = new MemoryStream();
+
+    while (true)
+    {
+        var chunk = await ctx.Request.ReadChunk();
+
+        if (chunk.Data is { Length: > 0 } data)
+        {
+            body.Write(data, 0, data.Length);
+        }
+
+        if (chunk.IsFinal)
+        {
+            return body.ToArray();
+        }
+    }
 }
 
 async Task NotFound(HttpContextBase ctx)

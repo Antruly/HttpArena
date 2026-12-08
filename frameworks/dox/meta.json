@@ -1,0 +1,39 @@
+{
+  "display_name": "dox",
+  "language": "Dart",
+  "type": "experimental",
+  "mode": "standard",
+  "completeness": {
+    "routing": true,
+    "middleware": true,
+    "request": true,
+    "response": true
+  },
+  "engine": "dox-http-native",
+  "description": "Dox, a Dart web framework, on its native Rust HTTP server with one isolate per CPU core. Queries use Dox ORM models; fortunes render with dox_view.",
+  "repo": "https://github.com/dartondox/dox",
+  "website": "https://dartondox.dev",
+  "enabled": true,
+  "tests": [
+    "baseline",
+    "pipelined",
+    "limited-conn",
+    "async",
+    "connections-1m",
+    "connections-1m-tls",
+    "latency-10k",
+    "latency-1m",
+    "json-comp",
+    "json-tls",
+    "8gbit",
+    "baseline-h2",
+    "static-h2",
+    "baseline-h2c",
+    "json-h2c",
+    "async-db",
+    "fortunes"
+  ],
+  "maintainers": [
+    "necessarylion"
+  ]
+}

@@ -1,0 +1,25 @@
+use valk.http
+
++ local struct RouteCtx {
+    + req: &http.RequestView
+    + res: http.ResponseWriter
+    + route: http.Route[fn(&RouteCtx)()]
+}
+
+struct Rating {
+    score: int
+    count: int
+}
+
+struct Item {
+    id: int
+    name: String
+    category: String
+    price: int
+    quantity: int
+    active: bool
+    tags: Array[String]
+    rating: Rating
+}
+
+global resp_buf: ByteBuffer (ByteBuffer.new(32_768))

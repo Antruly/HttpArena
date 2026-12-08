@@ -3,6 +3,7 @@ package com.httparena;
 import io.github.wycst.wastnet.http.annotation.WebSocket;
 import io.github.wycst.wastnet.http.upgrade.websocket.WebSocketConnection;
 import io.github.wycst.wastnet.http.upgrade.websocket.WebSocketResource;
+import io.github.wycst.wastnet.http.upgrade.websocket.WebSocketFrame;
 
 import java.io.IOException;
 
@@ -14,13 +15,7 @@ public class EchoWebSocket extends WebSocketResource {
         super(false);
     }
 
-    @Override
-    public void onMessage(WebSocketConnection connection, byte[] data) throws IOException {
-        connection.sendText(data);
-    }
-
-    @Override
-    public void onBinary(WebSocketConnection connection, byte[] data) throws IOException {
-        connection.sendBinary(data);
+    public void handleFrame(WebSocketConnection connection, WebSocketFrame frame) throws IOException {
+        connection.sendFrame(frame);
     }
 }

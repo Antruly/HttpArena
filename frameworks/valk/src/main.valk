@@ -1,321 +1,84 @@
 use valk.core
 use valk.fs
 use valk.http
-use valk.json
-use valk.template
-use valk.thread
-use valk.time
-use grpc
-use postgres
+use endpoints
 
-struct Rating {
-    score: int
-    count: int
-}
+global router: http.Router[fn(&endpoints.RouteCtx)()] (create_router())
 
-struct Item {
-    id: int
-    name: String
-    category: String
-    price: int
-    quantity: int
-    active: bool
-    tags: Array[String]
-    rating: Rating
-}
-
-struct Total {
-    id: int
-    name: String
-    category: String
-    price: int
-    quantity: int
-    active: bool
-    tags: Array[String]
-    rating: Rating
-    total: int
-}
-
-struct Page {
-    items: Array[Total]
-    count: int
-}
-
-struct DbPage {
-    items: Array[Item]
-    count: int
-}
-
-struct Fortune {
-    id: int
-    message: String
-}
-
-struct FortunesPage {
-    fortunes: Array[Fortune]
-}
-
-struct RouteCtx {
-    req: http.Request
-    route: http.Route[fn(RouteCtx)(http.Response)]
-
-    fn param(name: String) ?String {
-        return this.route.param(this.req.path, name) !? null
-    }
-}
-
-value STMT_ITEMS (0)
-value STMT_FORTUNES (1)
-
-global grpc_server: grpc.GrpcServer (create_grpc_server())
-global dataset: Array[Item] (load_dataset())
-global views: template.Engine (load_views())
-global router: http.Router[fn(RouteCtx)(http.Response)] (create_router())
-global db_pool_cache: ?postgres.PipelinePool (null)
-
-fn open_db_connection() postgres.Connection !postgres.Error {
-    let dsn = core.getenv("DATABASE_URL") !? ""
-    return postgres.connect_url(dsn, postgres.SslMode.disable) !>
-}
-
-fn db_pool() postgres.PipelinePool {
-    return db_pool_cache ?? <{
-        let max_conn = (core.getenv("DATABASE_MAX_CONN") !? "256").to_uint() !? 256
-        if max_conn == 0 : max_conn = 256
-        let workers = core.cpu_thread_count()
-        if workers < 1 : workers = 1
-        let per_worker = max_conn / workers
-        if per_worker < 1 : per_worker = 1
-
-        let pool = postgres.PipelinePool.new(open_db_connection, per_worker)
-        pool.prepare("SELECT id, name, category, price, quantity, active, tags, rating_score, rating_count FROM items WHERE price BETWEEN :min AND :max LIMIT :limit")
-        pool.prepare("SELECT id, message FROM fortune")
-        db_pool_cache = pool
-        return pool
-    }
-}
-
-class BenchmarkServiceImpl is BenchmarkServiceService {
-    + fn get_sum(ctx: grpc.CallContext, req: SumRequest) SumReply !grpc.GrpcError {
-        return SumReply { result: req.a + req.b }
-    }
-
-    + fn stream_sum(ctx: grpc.CallContext, req: StreamRequest, stream: grpc.TypedServerStream[StreamRequest, SumReply]) void !grpc.GrpcError {
-        throw grpc.err(.unimplemented, "StreamSum not implemented")
-    }
-
-    + fn collect_sum(stream: grpc.TypedServerStream[SumRequest, SumReply]) SumReply !grpc.GrpcError {
-        throw grpc.err(.unimplemented, "CollectSum not implemented")
-    }
-
-    + fn echo_sum(stream: grpc.TypedServerStream[SumRequest, SumReply]) void !grpc.GrpcError {
-        throw grpc.err(.unimplemented, "EchoSum not implemented")
-    }
-}
-
-fn create_grpc_server() grpc.GrpcServer {
-    let srv = grpc.GrpcServer.new()
-    register_BenchmarkService_service(srv, BenchmarkServiceImpl {})
-    return srv
-}
-
-fn create_router() http.Router[fn(RouteCtx)(http.Response)] {
-    let r = http.Router[fn(RouteCtx)(http.Response)].new()
-    r.add("GET", "/baseline11", baseline)
-    r.add("POST", "/baseline11", baseline)
-    r.add("GET", "/baseline2", baseline)
-    r.add("POST", "/baseline2", baseline)
-    r.add("GET", "/pipeline", pipeline)
-    r.add("GET", "/delay/@ms", delay)
-    r.add("GET", "/json/@count", json_items)
-    r.add("GET", "/async-db", async_db)
-    r.add("GET", "/fortunes", fortunes)
-    r.add("GET", "/ws", ws_echo)
-    r.add("POST", "/echo", echo_body)
-    r.add("POST", "/benchmark.BenchmarkService/GetSum", grpc_get_sum)
+fn create_router() http.Router[fn(&endpoints.RouteCtx)()] {
+    let r = http.Router[fn(&endpoints.RouteCtx)()].new()
+    r.add("GET", "/baseline11", endpoints.baseline)
+    r.add("POST", "/baseline11", endpoints.baseline)
+    r.add("GET", "/baseline2", endpoints.baseline)
+    r.add("POST", "/baseline2", endpoints.baseline)
+    r.add("GET", "/pipeline", endpoints.pipeline)
+    r.add("GET", "/delay/@ms", endpoints.delay)
+    r.add("GET", "/json/@count", endpoints.json_items)
+    r.add("GET", "/async-db", endpoints.async_db)
+    r.add("GET", "/fortunes", endpoints.fortunes)
+    r.add("GET", "/ws", endpoints.ws_echo)
+    r.add("POST", "/echo", endpoints.echo_body)
+    r.add("GET", "/spec", endpoints.spec_get)
+    r.add("HEAD", "/spec", endpoints.spec_get)
+    r.add("OPTIONS", "/spec", endpoints.spec_options)
+    r.add("POST", "/spec", endpoints.echo_body)
+    r.add("GET", "/spec/headers", endpoints.spec_headers)
+    r.add("POST", "/spec/headers", endpoints.spec_headers)
+    r.add("POST", "/parse", endpoints.parse_body)
+    r.add("POST", "/benchmark.BenchmarkService/GetSum", endpoints.grpc_get_sum)
     return r
 }
 
-fn load_dataset() Array[Item] {
-    let path = core.getenv("DATASET_PATH") !? "/data/dataset.json"
-    let text = fs.read(path) !? "[]"
-    return json.decode_to[Array[Item]](text) !? Array[Item].new()
-}
-
-fn load_views() template.Engine {
-    let engine = template.Engine.new()
-    engine.set_many(#embed_dir("src/views"))
-    return engine
-}
-
-fn handle(req: http.Request) http.Response {
-    let route = router.find(req.method, req.path) ! return http.Response.text("not found", 404)
-    return route.handler(RouteCtx { req: req, route: route })
-}
-
-fn baseline(ctx: RouteCtx) http.Response {
-    let req = ctx.req
-    let a = (req.query_param("a") !? "0").to_int() !? 0
-    let b = (req.query_param("b") !? "0").to_int() !? 0
-    let sum = a + b
-    if req.method == "POST" : sum += req.body.trim().to_int() !? 0
-    return http.Response.text(sum.to_string())
-}
-
-fn pipeline(ctx: RouteCtx) http.Response {
-    return http.Response.text("ok")
-}
-
-fn delay(ctx: RouteCtx) http.Response {
-    let ms = (ctx.param("ms") ?? "0").to_uint() !? 0
-    if ms > 0 : time.sleep_ms(ms)
-    return http.Response.text(ms.to_string())
-}
-
-fn json_items(ctx: RouteCtx) http.Response {
-    let raw = ctx.param("count") ?! return http.Response.text("bad request", 400)
-    let count = raw.to_int() ! return http.Response.text("bad request", 400)
-    let m = (ctx.req.query_param("m") !? "1").to_int() !? 1
-    let n = count
-    if n < 0 : n = 0
-    if n > dataset.length.to(int) : n = dataset.length.to(int)
-    let totals = Array[Total].new(n.to(uint))
-    each 0 .. n.to(uint) as i {
-        let d = dataset[i]
-        totals.append(Total {
-            id: d.id
-            name: d.name
-            category: d.category
-            price: d.price
-            quantity: d.quantity
-            active: d.active
-            tags: d.tags
-            rating: d.rating
-            total: d.price * d.quantity * m
-        })
-    }
-    return http.Response.json_of(Page { items: totals, count: n })
-}
-
-fn async_db(ctx: RouteCtx) http.Response {
-    let req = ctx.req
-    let min_price = (req.query_param("min") !? "10").to_int() !? 10
-    let max_price = (req.query_param("max") !? "50").to_int() !? 50
-    let limit = (req.query_param("limit") !? "50").to_int() !? 50
-    if limit < 1 : limit = 1
-    if limit > 50 : limit = 50
-
-    let query = db_pool().start(STMT_ITEMS) ! return http.Response.json("{\"items\":[],\"count\":0}")
-    let result = query.arg(min_price).arg(max_price).arg(limit).run() ! {
-        return http.Response.json("{\"items\":[],\"count\":0}")
-    }
-    defer result.release()
-
-    let items = Array[Item].new(limit.to(uint))
-    while result.next_row() {
-        let tags = json.decode_to[Array[String]](result.col_string(6)) !? Array[String].new()
-        items.append(Item {
-            id: result.col_int(0)
-            name: result.col_string(1)
-            category: result.col_string(2)
-            price: result.col_int(3)
-            quantity: result.col_int(4)
-            active: result.col_bool(5)
-            tags: tags
-            rating: Rating {
-                score: result.col_int(7)
-                count: result.col_int(8)
-            }
-        })
-    }
-    return http.Response.json_of(DbPage { items: items, count: items.length.to(int) })
-}
-
-fn fortunes(ctx: RouteCtx) http.Response {
-    let list = Array[Fortune].new(208)
-    let query = db_pool().start(STMT_FORTUNES) !? null
-    if isset(query) {
-        let result = query.run() !? null
-        if isset(result) {
-            defer result.release()
-            while result.next_row() {
-                list.append(Fortune {
-                    id: result.col_int(0)
-                    message: result.col_string(1)
-                })
-            }
+fn handle(req: &http.RequestView, res: http.ResponseWriter) {
+    let route = router.find(req.method, req.path) ! {
+        if req.method.equals("OPTIONS") && req.path.equals("*") {
+            res.send("", 200, "text/plain", endpoints.spec_options_headers)
+            return
         }
-    }
-    list.append(Fortune {
-        id: 0
-        message: "Additional fortune added at request time."
-    })
-    list.sort(fn(a: Fortune, b: Fortune) bool { return a.message > b.message })
-    let out = ByteBuffer.new(32_768)
-    views.render_into("fortunes.html", FortunesPage { fortunes: list }, out) ! return http.Response.text("render error", 500)
-    return http.Response.html(out.into_string())
-}
-
-fn grpc_get_sum(ctx: RouteCtx) http.Response {
-    return grpc_server.handle_http(ctx.req)
-}
-
-fn echo_body(ctx: RouteCtx) http.Response {
-    return http.Response.new(ctx.req.body, 200, "application/octet-stream")
-}
-
-fn ws_echo(ctx: RouteCtx) http.Response {
-    return http.WebSocket.upgrade(ctx.req, fn(ws: http.WebSocket) {
-        while true {
-            let msg = ws.read() ! break
-            if msg.is_text : ws.write(msg.data) ! break
-            else : ws.write_binary(msg.data) ! break
+        let allowed = router.allowed_methods(req.path)
+        if allowed.length > 0 {
+            res.send("method not allowed", 405, "text/plain; charset=utf-8", http.Headers{ "Allow" => allowed.join(", ") })
+            return
         }
-    })
-}
-
-fn start_h2c() {
-    let h2c = http.Server.new("0.0.0.0", 8082, handle)
-    h2c.http2 = true
-    h2c.reuse_port = true
-    h2c.start() ! panic("Failed to start h2c server on port 8082")
-}
-
-fn start_h1_tls(cert_path: String, key_path: String, static_dir: String) {
-    let h1_tls = http.Server.new("0.0.0.0", 8081, handle)
-    h1_tls.tls(cert_path, key_path) ! panic("Failed to configure TLS on port 8081")
-    h1_tls.compress = true
-    h1_tls.reuse_port = true
-    if fs.is_dir(static_dir) : h1_tls.add_static_dir("/static", static_dir) ! {}
-    h1_tls.start() ! panic("Failed to start HTTPS server on port 8081")
-}
-
-fn start_h2_tls(cert_path: String, key_path: String, static_dir: String) {
-    let h2_tls = http.Server.new("::", 8443, handle)
-    h2_tls.tls(cert_path, key_path) ! panic("Failed to configure TLS on port 8443")
-    h2_tls.http2 = true
-    h2_tls.http3 = true
-    h2_tls.compress = true
-    h2_tls.reuse_port = true
-    if fs.is_dir(static_dir) : h2_tls.add_static_dir("/static", static_dir) ! {}
-    h2_tls.start() ! panic("Failed to start HTTP/2 TLS server on port 8443")
+        res.send("not found", 404, "text/plain; charset=utf-8")
+        return
+    }
+    let ctx = endpoints.RouteCtx { req: req, res: res, route: route }
+    route.handler(&ctx)
 }
 
 fn main() {
     let cert_path = core.getenv("TLS_CERT") !? "/certs/server.crt"
     let key_path = core.getenv("TLS_KEY") !? "/certs/server.key"
+    let tls_check_cert = core.getenv("TLS_CHECK_CERT") !? "/certs-tls/server.crt"
+    let tls_check_key = core.getenv("TLS_CHECK_KEY") !? "/certs-tls/server.key"
     let static_dir = core.getenv("STATIC_DIR") !? "/data/static"
-
-    thread.start(start_h2c) ! panic("Failed to spawn h2c listener")
-
-    if fs.is_file(cert_path) && fs.is_file(key_path) {
-        thread.start(fn() { start_h1_tls(cert_path, key_path, static_dir) }) ! panic("Failed to spawn HTTPS listener")
-        thread.start(fn() { start_h2_tls(cert_path, key_path, static_dir) }) ! panic("Failed to spawn HTTP/2 TLS listener")
-    }
 
     let server = http.Server.new("0.0.0.0", 8080, handle)
     server.http2 = true
     server.compress = true
     server.reuse_port = true
-    server.start() ! panic("Failed to start HTTP server on port 8080")
+    if fs.is_dir(static_dir) : server.add_static_dir("/static", static_dir) ! {}
+
+    let h2c = server.add_listener("0.0.0.0", 8082)
+    h2c.http1 = false
+    h2c.http2 = true
+
+    if fs.is_file(cert_path) && fs.is_file(key_path) {
+        let h1_tls = server.add_listener("0.0.0.0", 8081)
+        h1_tls.tls(cert_path, key_path) ! panic("Failed to configure TLS on port 8081")
+
+        let h2_tls = server.add_listener("::", 8443)
+        h2_tls.tls(cert_path, key_path) ! panic("Failed to configure TLS on port 8443")
+        h2_tls.http2 = true
+        h2_tls.http3 = true
+    }
+
+    if fs.is_file(tls_check_cert) && fs.is_file(tls_check_key) {
+        let h1_tls_check = server.add_listener("0.0.0.0", 9000)
+        h1_tls_check.tls(tls_check_cert, tls_check_key, cipher_list: "ECDHE+AESGCM:ECDHE+CHACHA20") ! panic("Failed to configure TLS on port 9000")
+        h1_tls_check.tls_reload_interval_ms = 500
+    }
+
+    server.start() ! panic("Failed to start HTTP server")
 }

@@ -15,6 +15,7 @@ web framework built on Boost.Asio.
 ## Test Types
 
 - baseline, pipelined, limited-conn
+- connections-1m, connections-1m-tls (held-connection)
 - json, json-comp (gzip)
 - upload
 - static

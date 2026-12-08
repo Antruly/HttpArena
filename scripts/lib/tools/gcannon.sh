@@ -28,15 +28,35 @@ CONN5M_CONNECT_LIMIT="${CONN5M_CONNECT_LIMIT:-64}"
 CONN5M_WARMUP_MAX="${CONN5M_WARMUP_MAX:-300}"
 CONN5M_SETTLE="${CONN5M_SETTLE:-30}"
 
-# connections-1m-tls: the same over TLS 1.3, at a million connections and
-# 250K req/s - the same four-second interval - over 127.0.0.1-.32, the same
-# 31,250 per address. The warmup may take longer, since every connection also
-# handshakes; gcannon >= 0.8.4 holds each --connect-limit slot until the
-# handshake is done, so the server never has more than 64 per client thread
-# waiting (MDA2AV/gcannon#33). It shares CONN5M_CONNECT_LIMIT and CONN5M_SETTLE.
-GCANNON_RATE_CONNECTIONS_1M_TLS="${GCANNON_RATE_CONNECTIONS_1M_TLS:-250000}"
-CONN1M_TLS_ADDRS="${CONN1M_TLS_ADDRS:-32}"
-CONN1M_TLS_WARMUP_MAX="${CONN1M_TLS_WARMUP_MAX:-900}"
+# connections-1m and connections-1m-tls: how many connections a server holds,
+# grown a step at a time with gcannon's step ramp (>= 0.12.0: --ramp-p99 with
+# --rate). From CONN_RAMP_START connections, CONN_RAMP_STEP more a step, up to
+# the profile's million. --rate is the rate at the million, 250K req/s: every
+# connection sends one request every four seconds, so a step of n connections
+# offers n/4 req/s. Each step waits up to CONN_RAMP_WARMUP_MAX (_TLS, where
+# every connection handshakes first) for its new connections, runs
+# CONN_RAMP_SETTLE more seconds, then measures CONN_RAMP_WINDOW. The ramp stops
+# at the first step that fails: connections not set up in time, closed by the
+# server, errors, a request left unanswered, or a p99 over CONN_RAMP_P99 (1 s: the
+# score's p99 term is already zero by ~120 ms, so the threshold only stops a
+# server that stalls, and a garbage-collected runtime's pauses aren't one). A
+# failing step is measured again, up to CONN_RAMP_TRIES windows, and passes if
+# one does: a server that has just taken a step's connections may still be
+# settling. The million always takes every window, and gcannon reports the best
+# (lowest p99). scripts/conn_hold.py reports that window of the last step that
+# passed: how many connections it held, and the server's CPU and memory over
+# exactly that window. Over 127.0.0.1-.CONN1M_ADDRS, 31,250 to an address at the
+# million. Both share CONN5M_CONNECT_LIMIT.
+GCANNON_RATE_CONNECTIONS_1M="${GCANNON_RATE_CONNECTIONS_1M:-250000}"
+CONN1M_ADDRS="${CONN1M_ADDRS:-32}"
+CONN_RAMP_START="${CONN_RAMP_START:-1024}"
+CONN_RAMP_STEP="${CONN_RAMP_STEP:-100000}"
+CONN_RAMP_WINDOW="${CONN_RAMP_WINDOW:-10}"
+CONN_RAMP_SETTLE="${CONN_RAMP_SETTLE:-5}"
+CONN_RAMP_WARMUP_MAX="${CONN_RAMP_WARMUP_MAX:-60}"
+CONN_RAMP_WARMUP_MAX_TLS="${CONN_RAMP_WARMUP_MAX_TLS:-90}"
+CONN_RAMP_P99="${CONN_RAMP_P99:-1s}"
+CONN_RAMP_TRIES="${CONN_RAMP_TRIES:-3}"
 
 # ── Build arguments ─────────────────────────────────────────────────────────
 
@@ -114,27 +134,39 @@ gcannon_build_args() {
             # redoes the HTTP/1.1 upgrade, which is what that profile measures.
             [ "$req_per_conn" -gt 0 ] 2>/dev/null && args+=(-r "$req_per_conn")
             ;;
-        connections-5m|connections-1m-tls)
+        connections-5m)
             # The baseline GET: what varies here is how many connections are
             # held, so the request stays the one subscribers are already
-            # validated on - plaintext on PORT, or TLS 1.3 on H1TLS_PORT
-            # (https:// makes gcannon handshake, then hand the session to
-            # kernel TLS). gcannon_run hands the --args-- part to
+            # validated on. gcannon_run hands the --args-- part to
             # scripts/conn_hold.py, which owns everything around the load.
             local url="http://127.0.0.1:$PORT/baseline11?a=1&b=2"
-            local hport="$PORT" warm="$CONN5M_WARMUP_MAX"
-            local rate="$GCANNON_RATE_CONNECTIONS_5M" addrs="$CONN5M_ADDRS"
-            if [ "$endpoint" = "connections-1m-tls" ]; then
-                url="https://127.0.0.1:$H1TLS_PORT/baseline11?a=1&b=2"
-                hport="$H1TLS_PORT" warm="$CONN1M_TLS_WARMUP_MAX"
-                rate="$GCANNON_RATE_CONNECTIONS_1M_TLS" addrs="$CONN1M_TLS_ADDRS"
-            fi
-            args=(--hold-- "$endpoint" "$conns" "$rate" "$hport" "$warm" "$addrs"
+            args=(--hold-- "$endpoint" "$conns" "$GCANNON_RATE_CONNECTIONS_5M" "$PORT"
+                  "$CONN5M_WARMUP_MAX" "$CONN5M_ADDRS"
                   --args-- "$url"
                   -c "$conns" -t "$THREADS" -d 20s
-                  --rate "$rate" --addr-span "$addrs"
+                  --rate "$GCANNON_RATE_CONNECTIONS_5M" --addr-span "$CONN5M_ADDRS"
                   --connect-limit "$CONN5M_CONNECT_LIMIT"
-                  --warmup-max "${warm}s" --settle "${CONN5M_SETTLE}s" --json)
+                  --warmup-max "${CONN5M_WARMUP_MAX}s" --settle "${CONN5M_SETTLE}s" --json)
+            ;;
+        connections-1m|connections-1m-tls)
+            # The same GET grown a step at a time: plaintext on PORT, or TLS 1.3
+            # on H1TLS_PORT (https:// makes gcannon handshake, then hand the
+            # session to kernel TLS). -c is the ceiling and -d each step's window.
+            local url="http://127.0.0.1:$PORT/baseline11?a=1&b=2"
+            local hport="$PORT" warm="$CONN_RAMP_WARMUP_MAX"
+            if [ "$endpoint" = "connections-1m-tls" ]; then
+                url="https://127.0.0.1:$H1TLS_PORT/baseline11?a=1&b=2"
+                hport="$H1TLS_PORT" warm="$CONN_RAMP_WARMUP_MAX_TLS"
+            fi
+            args=(--hold-- "$endpoint" "$conns" "$GCANNON_RATE_CONNECTIONS_1M" "$hport"
+                  "$warm" "$CONN1M_ADDRS"
+                  --args-- "$url"
+                  -c "$conns" -t "$THREADS" -d "${CONN_RAMP_WINDOW}s"
+                  --ramp "$CONN_RAMP_START" --ramp-step "+$CONN_RAMP_STEP" --ramp-p99 "$CONN_RAMP_P99"
+                  --ramp-tries "$CONN_RAMP_TRIES"
+                  --rate "$GCANNON_RATE_CONNECTIONS_1M" --addr-span "$CONN1M_ADDRS"
+                  --connect-limit "$CONN5M_CONNECT_LIMIT"
+                  --warmup-max "${warm}s" --settle "${CONN_RAMP_SETTLE}s" --json)
             ;;
         *)
             fail "gcannon_build_args: unknown endpoint '$endpoint'"
@@ -167,7 +199,7 @@ gcannon_run() {
     fi
 }
 
-# connections-5m / connections-1m-tls: gcannon under scripts/conn_hold.py,
+# The held-connection profiles: gcannon under scripts/conn_hold.py,
 # which probes the listener, refuses a run the host cannot hold, raises the
 # open-file limit for the fleet, and reads the server cgroup's CPU at
 # gcannon's window markers. stdout is the wrapper's JSON summary; stderr
@@ -196,7 +228,15 @@ _gcannon_hold_run() {
     # always, the server's when it offloads too).
     local kernel_kib=8
     [ "$profile" = "connections-1m-tls" ] && kernel_kib=16
-    timeout $(( warm + CONN5M_SETTLE + 20 + 300 )) python3 "$SCRIPT_DIR/conn_hold.py" \
+    # The whole run's ceiling: one window after a warmup, or a step ramp's every
+    # step at its slowest, measured twice.
+    local limit=$(( warm + CONN5M_SETTLE + 20 + 300 ))
+    case "$profile" in
+        connections-1m|connections-1m-tls)
+            local steps=$(( (conns - CONN_RAMP_START + CONN_RAMP_STEP - 1) / CONN_RAMP_STEP + 1 ))
+            limit=$(( steps * (warm + CONN_RAMP_SETTLE + CONN_RAMP_TRIES * CONN_RAMP_WINDOW) + 300 )) ;;
+    esac
+    timeout "$limit" python3 "$SCRIPT_DIR/conn_hold.py" \
         --profile "$profile" --conns "$conns" --rate "$rate" --port "$hport" \
         --probe "127.0.0.2,127.0.0.$addrs" --span "127.0.0.1-127.0.0.$addrs" \
         ${cpu_stat:+--cpu-stat "$cpu_stat"} --server-mem "${FRAMEWORK_MEM_LIMIT:-$mem}" \
@@ -206,8 +246,9 @@ _gcannon_hold_run() {
 
 # ── Parse output ────────────────────────────────────────────────────────────
 
-# connections-5m / connections-1m-tls: the fixed-rate keys benchmark.sh reads (the same ones
-# zrk_parse emits for the latency profiles), from conn_hold.py's summary.
+# The held-connection profiles: the fixed-rate keys benchmark.sh reads (the same ones
+# zrk_parse emits for the latency profiles), from conn_hold.py's summary, and on the
+# ramped ones how far the ramp got and the server's memory at that step.
 _gcannon_hold_parse() {
     python3 - "$1" <<'PY'
 import json, sys
@@ -237,6 +278,11 @@ print("target_rate=%d" % (d.get("target_rate") or 0))
 print("max_schedule_lag_us=%d" % (d.get("max_schedule_lag_us") or 0))
 if d.get("connections_open") is not None:
     print("connections_open=%d" % d["connections_open"])
+if d.get("connections_reached") is not None:
+    print("connections_reached=%d" % d["connections_reached"])
+    print("ramp_stopped=%s" % (d.get("ramp_stopped") or "unknown"))
+if d.get("server_mem_kib") is not None:
+    print("server_mem_mib=%.1f" % (d["server_mem_kib"] / 1024.0))
 print("connect_errors=%d" % ((d.get("errors") or {}).get("connect") or 0))
 if d.get("server_cpu_usec") is not None:
     print("cpu_usec_window=%d" % d["server_cpu_usec"])
@@ -251,7 +297,7 @@ gcannon_parse() {
     local endpoint="$1" output="$2"
 
     case "$endpoint" in
-        connections-5m|connections-1m-tls)
+        connections-5m|connections-1m-tls|connections-1m)
             _gcannon_hold_parse "$output"
             return 0
             ;;

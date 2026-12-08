@@ -49,7 +49,7 @@ fasthttp to `master` at `c96f600` for
 [valyala/fasthttp#2366](https://github.com/valyala/fasthttp/pull/2366), which
 replaced that library with `molecule-man/go-brrr`. Fiber 3.6.0 pins fasthttp
 v1.75.0, which carries that change, so both entries now build on go-brrr
-(v1.0.1 in the `master` columns, v1.2.0 today) and `go.mod` no longer raises
+(v1.0.1 in the `master` columns, v1.3.1 today) and `go.mod` no longer raises
 anything. For `fiber` today, read the go-brrr numbers at level 4, not the
 `andybalholm` ones.
 

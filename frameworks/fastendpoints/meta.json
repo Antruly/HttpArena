@@ -13,6 +13,7 @@
   "description": "FastEndpoints (REPR-pattern endpoint framework on ASP.NET Core) using .NET 11 with Kestrel.",
   "repo": "https://github.com/FastEndpoints/FastEndpoints",
   "enabled": true,
+  "spec": ["h1", "h2", "h3"],
   "tests": [
     "baseline",
     "async",

@@ -227,29 +227,6 @@ if { framework_subscribes_to "latency-1m" || framework_subscribes_to "latency-10
     info "zrk: docker mode ($ZRK_IMAGE)"
 fi
 
-# connections-1m runs its own zrk (ZRK_CONN1M_VERSION, tools/zrk.sh): the
-# same Dockerfile at another version, so the pinned image above is untouched.
-# A failed build is not fatal here: the fan-out asks the image for --version
-# and reports the profile as not run, and the other profiles go ahead.
-if framework_subscribes_to "connections-1m" \
-   && [[ " ${profiles_to_run[*]} " == *" connections-1m "* ]] \
-   && [ -z "${ZRK_CONN1M_CMD:-}" ]; then
-    if _zrk_at_least "$ZRK" "$ZRK_CONN1M_VERSION"; then
-        ZRK_CONN1M_CMD="$ZRK"
-    else
-        if ! docker image inspect "$ZRK_CONN1M_IMAGE" >/dev/null 2>&1; then
-            info "building $ZRK_CONN1M_IMAGE (zrk $ZRK_CONN1M_VERSION) for connections-1m"
-            docker build -t "$ZRK_CONN1M_IMAGE" \
-                --build-arg ZRK_VERSION="$ZRK_CONN1M_VERSION" \
-                --build-arg ZRK_SHA256="$ZRK_CONN1M_SHA256" \
-                -f "$ROOT_DIR/docker/zrk.Dockerfile" "$ROOT_DIR/docker" \
-                || warn "$ZRK_CONN1M_IMAGE build failed - connections-1m will not run"
-        fi
-        ZRK_CONN1M_CMD="docker run --rm --network host --cpuset-cpus=$GCANNON_CPUS --security-opt seccomp=unconfined --ulimit memlock=-1:-1 --ulimit nofile=1048576:1048576 $ZRK_CONN1M_IMAGE"
-    fi
-    info "zrk for connections-1m: $ZRK_CONN1M_CMD"
-fi
-
 # ── System tuning — NOW, after all image builds are complete ───────────────
 
 if [ "${SKIP_TUNE:-}" != "true" ]; then
@@ -364,6 +341,10 @@ run_one() {
     # BEST_M would carry stale metrics from a previous profile.
     local best_rps=-1 best_output="" best_cpu="0%" best_mem="0MiB" best_breakdown=""
     local best_cpu_usec="" best_rate_ratio=""
+    # A step ramp is one run (CONN_RAMP_RUNS): its eleven steps are measured
+    # windows already, and a failing one is measured twice before the ramp stops.
+    local RUNS="$RUNS"
+    case "$endpoint" in connections-1m|connections-1m-tls) RUNS="${CONN_RAMP_RUNS:-1}" ;; esac
 
     # Latency-1M picks its winner after the loop instead of during it: the run
     # score normalises each metric against the best of this framework's own
@@ -439,12 +420,18 @@ run_one() {
             [[ "$line" == *=* ]] && m["${line%%=*}"]="${line#*=}"
         done <<< "$metrics"
 
-        # connections-5m(-tls) reports the server's CPU over gcannon's measured
-        # window only (scripts/conn_hold.py), connections-1m over the fan-
-        # out's (scripts/zrk_fanout.py). The reading above spans the whole run,
-        # a million connects and closes included, so the window replaces it.
+        # The held-connection profiles report the server's CPU over gcannon's
+        # measured window only (scripts/conn_hold.py; on the step ramps, the
+        # last step that passed). The reading above spans the whole run, a
+        # million connects and closes included, so the window replaces it.
         if [ -n "${m[cpu_usec_window]:-}" ]; then
             CPU_ACCT_USEC="${m[cpu_usec_window]}"
+        fi
+        # The step ramps (connections-1m, -1m-tls) also report the server's memory
+        # at the last step that passed, read as its window closed; the sampled peak
+        # spans the step that failed too, which held more.
+        if [ -n "${m[server_mem_mib]:-}" ]; then
+            STATS_PEAK_MEM="${m[server_mem_mib]}MiB"
         fi
 
         local rps_int=${m[rps]:-0}
@@ -486,7 +473,7 @@ run_one() {
             for k in "${!m[@]}"; do BEST_M[$k]="${m[$k]}"; done
         fi
 
-        # Cool-down between iterations. gcannon closes every connection when it
+        # Pause between iterations. gcannon closes every connection when it
         # exits and the active closer holds the port for the kernel's fixed
         # ~60s TIME_WAIT, so a profile running tens of thousands of connections
         # hands the next iteration a port table that is already mostly spoken
@@ -499,13 +486,28 @@ run_one() {
         # server stays up meanwhile, so it closes its side as the client's go
         # rather than being killed holding millions; then it is stopped for a
         # fresh one. After the last run it is left for the profile's cleanup.
+        # Between two runs the CPU also cools down (COOLDOWN_RUN, common.sh), so
+        # each run starts on an idle CPU rather than one hot from the last; the
+        # port table's pause runs inside it, and only what it needs beyond it
+        # is added.
+        local pause=2
         if held_conn_profile "$endpoint" && ! $is_gateway; then
             held_conn_drain "after run $run"
             if [ "$run" -lt "$RUNS" ]; then
                 framework_stop
             fi
-        elif [ "$CONNS" -ge 32768 ]; then sleep 15
-        else sleep 2; fi
+            pause=0
+        elif [ "$CONNS" -ge 32768 ]; then
+            pause=15
+        fi
+        if [ "$run" -lt "$RUNS" ] && [ "${COOLDOWN_RUN:-0}" -gt 0 ]; then
+            cooldown "$COOLDOWN_RUN" "between runs"
+            if [ "$pause" -gt "$COOLDOWN_RUN" ]; then
+                sleep $((pause - COOLDOWN_RUN))
+            fi
+        elif [ "$pause" -gt 0 ]; then
+            sleep "$pause"
+        fi
     done
 
     if [ "$best_rps" -lt 0 ]; then
@@ -598,10 +600,17 @@ run_one() {
         if [ -n "${BEST_M[hold_error]:-}" ]; then
             warn "$endpoint did not run: ${BEST_M[hold_error]}"
         else
-            echo "=== Connections: ${BEST_M[connections_open]:-n/a} open of $CONNS | connect errors in the window ${BEST_M[connect_errors]:-n/a} ==="
-            if [ -n "${BEST_M[connections_open]:-}" ] \
-               && [ "${BEST_M[connections_open]}" -lt $(( CONNS * 99 / 100 )) ] 2>/dev/null; then
-                warn "held ${BEST_M[connections_open]} of $CONNS connections through the window"
+            if [ -n "${BEST_M[connections_reached]:-}" ]; then
+                echo "=== Connections: reached ${BEST_M[connections_reached]} of $CONNS (the ramp stopped: ${BEST_M[ramp_stopped]:-unknown}) | connect errors in the window ${BEST_M[connect_errors]:-n/a} ==="
+                if [ "${BEST_M[connections_reached]}" -lt "$CONNS" ] 2>/dev/null; then
+                    warn "held ${BEST_M[connections_reached]} of $CONNS connections: the next step failed (${BEST_M[ramp_stopped]:-unknown})"
+                fi
+            else
+                echo "=== Connections: ${BEST_M[connections_open]:-n/a} open of $CONNS | connect errors in the window ${BEST_M[connect_errors]:-n/a} ==="
+                if [ -n "${BEST_M[connections_open]:-}" ] \
+                   && [ "${BEST_M[connections_open]}" -lt $(( CONNS * 99 / 100 )) ] 2>/dev/null; then
+                    warn "held ${BEST_M[connections_open]} of $CONNS connections through the window"
+                fi
             fi
         fi
     fi
@@ -717,6 +726,14 @@ save_result() {
   \"p50_latency\": \"${BEST_M[p50_lat]:-}\",
   \"connections_open\": ${BEST_M[connections_open]:-null},
   \"window_connect_errors\": ${BEST_M[connect_errors]:-null}"
+            # The step ramps: how many connections the last step that passed held,
+            # which the score multiplies by (latency_score.RAMPED), and why the
+            # next one failed.
+            if [ -n "${BEST_M[connections_reached]:-}" ]; then
+                eff_extra="$eff_extra,
+  \"connections_reached\": ${BEST_M[connections_reached]},
+  \"ramp_stopped\": \"${BEST_M[ramp_stopped]:-unknown}\""
+            fi
         fi
     fi
 
@@ -778,7 +795,9 @@ EOF
     save_benchmark_logs "$profile" "$CONNS"
 }
 
-# Iterate profiles × conns.
+# Iterate profiles × conns. Every test starts after a CPU cool-down
+# (COOLDOWN_TEST, common.sh), so none inherits the heat of the test before it,
+# nor the first that of the image build.
 declare -A BEST_M
 failed_profiles=0
 for profile in "${profiles_to_run[@]}"; do
@@ -795,6 +814,7 @@ for profile in "${profiles_to_run[@]}"; do
     parse_profile "${PROFILES[$profile]}"
     IFS=',' read -ra CONN_COUNTS <<< "$PROF_CONNS"
     for CONNS in "${CONN_COUNTS[@]}"; do
+        cooldown "$COOLDOWN_TEST" "before $profile at ${CONNS}c"
         SERVER_DOWN=false
         run_one "$profile" "$CONNS" && continue
         failed_profiles=$((failed_profiles + 1))

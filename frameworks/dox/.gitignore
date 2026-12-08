@@ -1,0 +1,5 @@
+.dart_tool/
+build/
+pubspec.lock
+# made by build_runner in the Docker build
+*.g.dart

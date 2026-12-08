@@ -11,8 +11,6 @@ mod spec;
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-type QueryParams = web::types::Query<Vec<(String, String)>>;
-
 #[derive(Deserialize)]
 struct Rating {
     score: i64,
@@ -65,19 +63,22 @@ fn load_dataset() -> Vec<DatasetItem> {
     }
 }
 
-/// Sum of every query parameter whose value parses as an integer; a
-/// non-numeric one is skipped rather than failing the request.
-fn sum_query(query: &[(String, String)]) -> i64 {
-    query
-        .iter()
-        .filter_map(|(_, value)| value.trim().parse::<i64>().ok())
-        .sum()
+#[derive(Deserialize)]
+struct BaselineQuery {
+    a: Option<i64>,
+    b: Option<i64>,
 }
 
-async fn baseline2(query: QueryParams) -> HttpResponse {
+impl BaselineQuery {
+    fn sum(&self) -> i64 {
+        self.a.unwrap_or(0) + self.b.unwrap_or(0)
+    }
+}
+
+async fn baseline2(query: web::types::Query<BaselineQuery>) -> HttpResponse {
     HttpResponse::Ok()
         .content_type("text/plain")
-        .body(sum_query(&query).to_string())
+        .body(query.sum().to_string())
 }
 
 fn build_json(dataset: &[DatasetItem], count: usize, m: i64) -> OutList<'_> {
@@ -102,17 +103,21 @@ fn build_json(dataset: &[DatasetItem], count: usize, m: i64) -> OutList<'_> {
     OutList { items, count: n }
 }
 
+#[derive(Deserialize)]
+struct JsonQuery {
+    m: Option<i64>,
+}
+
 async fn json_items(
-    query: QueryParams,
+    query: web::types::Query<JsonQuery>,
     path: web::types::Path<usize>,
     dataset: &[DatasetItem],
 ) -> HttpResponse {
-    let m = query
-        .iter()
-        .find_map(|(key, value)| (key == "m").then_some(value))
-        .and_then(|v| v.parse::<i64>().ok())
-        .unwrap_or(1);
-    HttpResponse::Ok().json(&build_json(dataset, path.into_inner(), m))
+    HttpResponse::Ok().json(&build_json(
+        dataset,
+        path.into_inner(),
+        query.m.unwrap_or(1),
+    ))
 }
 
 fn load_tls_config(cert: &Path, key: &Path) -> io::Result<rustls::ServerConfig> {

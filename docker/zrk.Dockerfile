@@ -10,9 +10,6 @@
 # across entries and across rounds, so a generator that drifts under it
 # invalidates every comparison it was measured against, including old ones.
 # Bumping the version is a deliberate act that re-baselines the profile.
-#
-# connections-1m builds this file a second time as zrk:3.0.2, passing
-# ZRK_VERSION and ZRK_SHA256 (tools/zrk.sh), and leaves zrk:local as it is.
 FROM ubuntu:24.04 AS build
 ARG ZRK_VERSION=2.3.0
 # One checksum per release asset; the build picks the one for the host's
