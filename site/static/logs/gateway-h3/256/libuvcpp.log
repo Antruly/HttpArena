@@ -1,18 +1,18 @@
 
 ─── httparena-libuvcpp-gateway-h3-proxy-1 — status=running exit=0 oom=false error=
-{"level":"info","ts":1796716453.31567,"msg":"maxprocs: Leaving GOMAXPROCS=32: CPU quota undefined"}
-{"level":"info","ts":1796716453.3156846,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":243039861964,"previous":9223372036854775807}
-{"level":"info","ts":1796716453.3156872,"msg":"using config from file","file":"/etc/caddy/Caddyfile"}
-{"level":"info","ts":1796716453.3156886,"msg":"adapted config to JSON","adapter":"caddyfile"}
-{"level":"warn","ts":1796716453.3156912,"logger":"admin","msg":"admin endpoint disabled"}
-{"level":"info","ts":1796716453.3158913,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x2d24d4c3b80"}
-{"level":"info","ts":1796716453.316112,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
-{"level":"info","ts":1796716453.316522,"logger":"http","msg":"enabling HTTP/3 listener","addr":":8443"}
-{"level":"info","ts":1796716453.31667,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1","h2","h3"]}
-{"level":"info","ts":1796716453.3256557,"msg":"autosaved config (load with --resume flag)","file":"/config/caddy/autosave.json"}
-{"level":"info","ts":1796716453.3256643,"msg":"serving initial configuration"}
-{"level":"info","ts":1796716453.328637,"logger":"tls","msg":"cleaning storage unit","storage":"FileStorage:/data/caddy"}
-{"level":"info","ts":1796716453.3317,"logger":"tls","msg":"finished cleaning storage units"}
+{"level":"info","ts":1796726628.5707254,"msg":"maxprocs: Leaving GOMAXPROCS=32: CPU quota undefined"}
+{"level":"info","ts":1796726628.570741,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":243039861964,"previous":9223372036854775807}
+{"level":"info","ts":1796726628.5707436,"msg":"using config from file","file":"/etc/caddy/Caddyfile"}
+{"level":"info","ts":1796726628.5707452,"msg":"adapted config to JSON","adapter":"caddyfile"}
+{"level":"warn","ts":1796726628.5707476,"logger":"admin","msg":"admin endpoint disabled"}
+{"level":"info","ts":1796726628.5709066,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x33bea05bb580"}
+{"level":"info","ts":1796726628.5711904,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+{"level":"info","ts":1796726628.571689,"logger":"http","msg":"enabling HTTP/3 listener","addr":":8443"}
+{"level":"info","ts":1796726628.5719564,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1","h2","h3"]}
+{"level":"info","ts":1796726628.5810394,"msg":"autosaved config (load with --resume flag)","file":"/config/caddy/autosave.json"}
+{"level":"info","ts":1796726628.581046,"msg":"serving initial configuration"}
+{"level":"info","ts":1796726628.5838425,"logger":"tls","msg":"cleaning storage unit","storage":"FileStorage:/data/caddy"}
+{"level":"info","ts":1796726628.5869896,"logger":"tls","msg":"finished cleaning storage units"}
 
 ─── httparena-libuvcpp-gateway-h3-server-1 — status=running exit=0 oom=false error=
 libuvcpp: Postgres pool up (max=256)
