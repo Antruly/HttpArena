@@ -531,7 +531,7 @@ ARG LIBUVCPP_REPO=https://github.com/Antruly/libuvcpp.git
 # entries; the table result path and its default behavior are unchanged. Tag
 # v1.15.0 has the same tree, so the image and the release assets are built from
 # one source tree.
-ARG LIBUVCPP_REF=df2f89d19347111401558429ef30b77db0213c3d
+ARG LIBUVCPP_REF=71f42f9762113b35d8de708bc86ef39d6075db37
 
 ARG OPENSSL_VERSION=3.5.0
 
