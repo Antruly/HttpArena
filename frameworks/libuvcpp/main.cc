@@ -1759,6 +1759,7 @@ int main() {
   // opening a second one for the h1 profiles to trip over.
   h1.set_h2c_enabled(true);
   h1.set_loops(loops);
+  h1.set_backlog(16384);
   h1.set_max_body_size(8u * 1024u * 1024u);
   if (h1.http_server() != nullptr) {
     h1.http_server()->set_header_timeout_ms(5000);
@@ -1893,6 +1894,7 @@ int main() {
     // nothing else.
     h1_tls.set_http2_enabled(false);
     h1_tls.set_loops(loops);
+  h1_tls.set_backlog(16384);
     h1_tls.set_max_body_size(8u * 1024u * 1024u);
     if (h1_tls.http_server() != nullptr) {
       h1_tls.http_server()->set_header_timeout_ms(5000);
@@ -1949,6 +1951,7 @@ int main() {
       .set_access_log(false);
   h2c.set_h2c_enabled(true);
   h2c.set_loops(loops);
+  h2c.set_backlog(16384);
   h2c.set_max_body_size(8u * 1024u * 1024u);
   if (h2c.http_server() != nullptr) {
     h2c.http_server()->set_header_timeout_ms(5000);
@@ -1982,6 +1985,7 @@ int main() {
         .set_log_level(log_level::OFF)
         .set_access_log(false);
     h2.set_loops(loops);
+  h2.set_backlog(16384);
     h2.set_max_body_size(8u * 1024u * 1024u);
     if (h2.http_server() != nullptr) {
       h2.http_server()->set_header_timeout_ms(5000);
