@@ -515,11 +515,23 @@ ARG LIBUVCPP_REPO=https://github.com/Antruly/libuvcpp.git
 # library's CHANGELOG/RELEASE notes; the entry below opts into the view only for
 # the two-parameter shape, so extra query parameters still take the old path.
 #
-# 1.13.2-dev: the QPACK encoder dynamic table is a runtime policy, default
+# 1.14.0-dev: the QPACK encoder dynamic table is a runtime policy, default
 # `disabled` (capacity 0). This is the same zero-table response-header shape
 # that produced the verified H3 result, with the policy exposed for explicit
 # `automatic`/`fixed` runs. Pin the full 40-character SHA for the benchmark.
-ARG LIBUVCPP_REF=9403b962d854236397964e07424ec4ecfda7c6ef
+# The previous pin was the merge commit v1.14.0 is tagged at, so the image and
+# the release assets were built from the same tree.
+#
+# It includes the split first-line limit fix: when the h2c probe buffers a
+# request line across two reads, the replayed bytes now go through the same
+# 414/400 handling as the normal path instead of returning without an answer.
+#
+# 1.15.0: the released merge commit. It adds the opt-in database raw result
+# path (`query_raw`) and the yyjson `add_string_view` / `add_raw_json` builder
+# entries; the table result path and its default behavior are unchanged. Tag
+# v1.15.0 has the same tree, so the image and the release assets are built from
+# one source tree.
+ARG LIBUVCPP_REF=ce3bc85b348335093aec7774e25ea3315efa62db
 
 ARG OPENSSL_VERSION=3.5.0
 
@@ -648,7 +660,7 @@ RUN cmake -S . -B build -G Ninja \
 
 # The entry itself. `-pthread` because libuv is inside the library and the
 # static OpenSSL inside it uses thread-local storage.
-COPY main.cc .
+COPY main.cc fortunes.tmpl .
 RUN g++ -std=c++11 -O2 -DNDEBUG -o /server main.cc \
         -I/opt/uvcpp/include \
         -L/opt/uvcpp/lib \
@@ -679,6 +691,7 @@ RUN apt-get update \
 
 COPY --from=build /opt/uvcpp/lib/libuvcpp.so /opt/uvcpp/lib/libuvcpp.so
 COPY --from=build /server /server
+COPY --from=build /src/fortunes.tmpl /fortunes.tmpl
 
 # 8080 HTTP/1.1 + h2c, 8081 HTTPS/1.1, 8082 h2c, 8443 TCP+TLS for h2 and 8443
 # UDP for h3. The benchmark reaches these through --network host, where EXPOSE is
